@@ -22,3 +22,14 @@ nei.options.inventory.itemNameOverlay.outline=文字描邊
 nei.options.inventory.itemNameOverlay.outline.true=顯示
 nei.options.inventory.itemNameOverlay.outline.false=隱藏
 nei.options.inventory.itemNameOverlay.outline.tip=在文字外繪製 1 個螢幕像素的黑色描邊，方便辨認名稱。
+
+nei.options.inventory.chatMatching=聊天詞條比對
+nei.options.inventory.chatMatching.tip=選擇哪些詞條可以產生聊天連結、記入聊天記錄。
+nei.options.inventory.chatMatching.english=英文詞條
+nei.options.inventory.chatMatching.english.true=啟用
+nei.options.inventory.chatMatching.english.false=關閉
+nei.options.inventory.chatMatching.english.tip=比對完全由 ASCII 字元組成的詞條，包括 minecraft:coal 等 ID。
+nei.options.inventory.chatMatching.otherLanguages=其他語言詞條
+nei.options.inventory.chatMatching.otherLanguages.true=啟用
+nei.options.inventory.chatMatching.otherLanguages.false=關閉
+nei.options.inventory.chatMatching.otherLanguages.tip=比對含有非 ASCII 字元的詞條，包括中英文混寫的名稱。

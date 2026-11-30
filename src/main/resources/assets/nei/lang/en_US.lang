@@ -22,3 +22,14 @@ nei.options.inventory.itemNameOverlay.outline=Text Outline
 nei.options.inventory.itemNameOverlay.outline.true=Shown
 nei.options.inventory.itemNameOverlay.outline.false=Hidden
 nei.options.inventory.itemNameOverlay.outline.tip=Draw a one-screen-pixel black outline to keep names readable against the icon.
+
+nei.options.inventory.chatMatching=Chat Term Matching
+nei.options.inventory.chatMatching.tip=Choose which terms can create chat links and appear in chat history.
+nei.options.inventory.chatMatching.english=English Terms
+nei.options.inventory.chatMatching.english.true=Enabled
+nei.options.inventory.chatMatching.english.false=Disabled
+nei.options.inventory.chatMatching.english.tip=Match terms made entirely of ASCII characters, including IDs such as minecraft:coal.
+nei.options.inventory.chatMatching.otherLanguages=Other Language Terms
+nei.options.inventory.chatMatching.otherLanguages.true=Enabled
+nei.options.inventory.chatMatching.otherLanguages.false=Disabled
+nei.options.inventory.chatMatching.otherLanguages.tip=Match terms containing at least one non-ASCII character, including mixed-script names.

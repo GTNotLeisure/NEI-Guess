@@ -15,6 +15,7 @@ import com.hfstudio.neiguess.client.overlay.ItemNameOverlay;
 import com.hfstudio.neiguess.client.overlay.ItemNameOverlayConfig;
 import com.hfstudio.neiguess.client.search.ClientSearchAliases;
 import com.hfstudio.neiguess.client.source.BuiltinSources;
+import com.hfstudio.neiguess.config.ChatMatchConfig;
 
 import codechicken.nei.ItemList;
 import codechicken.nei.guihook.GuiContainerManager;
@@ -48,6 +49,7 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void postInit(FMLPostInitializationEvent event) {
+        ChatMatchConfig.register();
         ItemNameOverlayConfig.register();
         ItemNameOverlay.registerResourceListener();
         GuiContainerManager.inputHandlers.addFirst(SuggestOverlay.INSTANCE);

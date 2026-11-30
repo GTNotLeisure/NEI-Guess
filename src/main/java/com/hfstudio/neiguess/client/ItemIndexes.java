@@ -18,6 +18,7 @@ import net.minecraftforge.oredict.OreDictionary;
 import com.asdflj.nech.utils.Match;
 import com.hfstudio.neiguess.NEIGuess;
 import com.hfstudio.neiguess.client.search.PhoneticNameIndex;
+import com.hfstudio.neiguess.config.ChatMatchConfig;
 import com.hfstudio.neiguess.config.ModConfig;
 
 import codechicken.nei.ItemList;
@@ -56,8 +57,10 @@ public class ItemIndexes {
 
     private record NarrowCache(NameIndex index, String key, boolean prefixOnly, long revision, int[] matches) {}
 
+    private record ChatLinkIndex(Map<String, List<Link>> english, Map<String, List<Link>> otherLanguages) {}
+
     private static volatile NameIndex names = NameIndex.EMPTY;
-    private static volatile Map<String, Link[]> links = new HashMap<>();
+    private static volatile ChatLinkIndex links = new ChatLinkIndex(Map.of(), Map.of());
     private static volatile int generation = 0;
     private static volatile NarrowCache narrow;
 
@@ -95,14 +98,14 @@ public class ItemIndexes {
                 if (mod != null) byMod.putIfAbsent(mod, stack);
             }
             NameIndex index = buildNames(byName);
-            Map<String, Link[]> linkIndex = buildLinks(index, byId, byMod);
+            ChatLinkIndex linkIndex = buildLinks(index, byId, byMod);
             names = index;
             links = linkIndex;
             generation++;
             NEIGuess.LOG.info(
                 "Indexed {} item names and {} chat link buckets in {} ms",
                 index.names().length,
-                linkIndex.size(),
+                linkIndex.english.size() + linkIndex.otherLanguages.size(),
                 System.currentTimeMillis() - start);
         } catch (Throwable t) {
             NEIGuess.LOG.warn("Building the item indexes failed: {}", t.toString());
@@ -160,7 +163,7 @@ public class ItemIndexes {
         return new NameIndex(sorted, lower, ascii, stacks, lengthStart, pos, new PhoneticNameIndex(lower));
     }
 
-    private static Map<String, Link[]> buildLinks(NameIndex index, Map<String, ItemStack> byId,
+    private static ChatLinkIndex buildLinks(NameIndex index, Map<String, ItemStack> byId,
         Map<String, ItemStack> byMod) {
         Map<String, Link> all = new HashMap<>();
         for (int i = 0; i < index.names().length; i++) {
@@ -187,26 +190,16 @@ public class ItemIndexes {
                 all.putIfAbsent(display, new Link(display, LinkKind.MOD, modid));
             }
         }
-        Map<String, List<Link>> buckets = new HashMap<>();
+        Map<String, List<Link>> english = new HashMap<>();
+        Map<String, List<Link>> otherLanguages = new HashMap<>();
         for (Link link : all.values()) {
-            if (link.key()
-                .length() < MIN_NAME) continue;
-            buckets.computeIfAbsent(bucketKey(link.key(), 0), k -> new ArrayList<>())
+            String term = link.key();
+            if (term.length() < MIN_NAME) continue;
+            Map<String, List<Link>> buckets = PinyinBridge.isAscii(term) ? english : otherLanguages;
+            buckets.computeIfAbsent(bucketKey(term, 0), k -> new ArrayList<>())
                 .add(link);
         }
-        Map<String, Link[]> out = new HashMap<>(buckets.size() * 2);
-        for (Map.Entry<String, List<Link>> e : buckets.entrySet()) {
-            Link[] arr = e.getValue()
-                .toArray(new Link[0]);
-            Arrays.sort(
-                arr,
-                Comparator.comparingInt(
-                    (Link l) -> l.key()
-                        .length())
-                    .reversed());
-            out.put(e.getKey(), arr);
-        }
-        return out;
+        return new ChatLinkIndex(english, otherLanguages);
     }
 
     private static String bucketKey(String s, int at) {
@@ -216,20 +209,17 @@ public class ItemIndexes {
 
     public static List<Hit> findLinks(String text) {
         List<Hit> result = new ArrayList<>();
-        Map<String, Link[]> index = links;
-        if (text == null || text.length() < MIN_NAME || index.isEmpty()) return result;
+        if (text == null || text.length() < MIN_NAME) return result;
+        ChatLinkIndex index = links;
+        boolean english = !index.english.isEmpty() && ChatMatchConfig.englishEnabled();
+        boolean otherLanguages = !index.otherLanguages.isEmpty() && ChatMatchConfig.otherLanguagesEnabled();
+        if (!english && !otherLanguages) return result;
         boolean boundary = ModConfig.chat.asciiWordBoundary;
         List<Hit> all = new ArrayList<>();
         for (int i = 0; i + MIN_NAME <= text.length(); i++) {
-            Link[] bucket = index.get(bucketKey(text, i));
-            if (bucket == null) continue;
-            for (Link link : bucket) {
-                String k = link.key();
-                int end = i + k.length();
-                if (end > text.length() || !text.regionMatches(true, i, k, 0, k.length())) continue;
-                if (boundary && !boundaryOk(text, i, end)) continue;
-                all.add(new Hit(i, end, link));
-            }
+            String prefix = bucketKey(text, i);
+            if (english) collectHits(index.english.get(prefix), text, i, boundary, all);
+            if (otherLanguages) collectHits(index.otherLanguages.get(prefix), text, i, boundary, all);
         }
         all.sort(
             Comparator.comparingInt((Hit h) -> h.end() - h.start())
@@ -248,6 +238,17 @@ public class ItemIndexes {
         }
         result.sort(Comparator.comparingInt(Hit::start));
         return result;
+    }
+
+    private static void collectHits(List<Link> bucket, String text, int start, boolean boundary, List<Hit> hits) {
+        if (bucket == null) return;
+        for (Link link : bucket) {
+            String term = link.key();
+            int end = start + term.length();
+            if (end > text.length() || !text.regionMatches(true, start, term, 0, term.length())) continue;
+            if (boundary && !boundaryOk(text, start, end)) continue;
+            hits.add(new Hit(start, end, link));
+        }
     }
 
     private static boolean boundaryOk(String text, int start, int end) {
