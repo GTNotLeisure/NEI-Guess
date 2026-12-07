@@ -25,15 +25,16 @@ public class NEIGuessAPI {
     private NEIGuessAPI() {}
 
     /**
-     * Bind to the displayed screen instance on the client thread, typically from {@code initGui}.
-     * Reusing an ID replaces its binding.
+     * Bind on the client thread in {@code initGui}. Reusing an ID on the same screen replaces its binding.
      */
     public static void bindSearchField(GuiScreen screen, String id, ISuggestionField field) {
         ((ISuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), Objects.requireNonNull(field, "field"));
     }
 
-    /** Required only when a bound field is removed while its screen stays open. */
+    /**
+     * Removes a field binding while its screen stays open.
+     */
     public static void unbindSearchField(GuiScreen screen, String id) {
         ((ISuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), null);

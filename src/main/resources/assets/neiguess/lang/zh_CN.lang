@@ -110,6 +110,7 @@ neiguess.page.search=搜索
 neiguess.panel.empty=当前模式下没有建议
 neiguess.filter.all=全部
 neiguess.filter.item=物品
+neiguess.filter.external=其他模组
 neiguess.tooltip.query=实际搜索：%s
 
 neiguess.badge.pick=上次点开

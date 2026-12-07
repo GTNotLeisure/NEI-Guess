@@ -65,7 +65,7 @@ public class SuggestOverlay
     private long lastFieldRevision;
     private int lastItemGeneration = -1;
     private String completion = "";
-    private int hovered = -1;
+    private boolean ghostDrawn;
     private boolean visible = false;
     private boolean rowsDrawn;
     private int px, py, pw, ph, rowTop;
@@ -107,7 +107,6 @@ public class SuggestOverlay
         lastInput = NONE;
         completion = "";
         helpHovered = false;
-        hovered = -1;
     }
 
     private void rebuild(String input, boolean force) {
@@ -136,11 +135,7 @@ public class SuggestOverlay
                 pages = SuggestionEngine.browsePages(rows(), scope);
                 searchItems = new ArrayList<>();
             } else {
-                List<Suggestion> candidates = SuggestionEngine.filter(input, 64, field == null);
-                searchItems = scope == null ? candidates
-                    : candidates.stream()
-                        .filter(scope)
-                        .toList();
+                searchItems = SuggestionEngine.filter(input, 64, scope);
                 pages = chunkSearch();
             }
         } catch (Throwable t) {
@@ -149,9 +144,8 @@ public class SuggestOverlay
             NEIGuess.LOG.warn("Building suggestions failed", t);
         }
         rowsDrawn = false;
-        completion = externalField == null ? computeCompletion(input) : "";
+        completion = computeCompletion(input);
         if (page >= pages.size()) page = 0;
-        hovered = -1;
     }
 
     private List<SuggestionEngine.Page> chunkSearch() {
@@ -168,38 +162,43 @@ public class SuggestOverlay
         return out;
     }
 
-    private void cycleFilter() {
+    private boolean cycleFilter() {
         List<Suggestion.Source> present = SuggestionEngine.sourcesOf(searchItems);
-        if (present.isEmpty()) {
-            filter = null;
-            return;
-        }
+        if (present.isEmpty() && filter == null) return false;
         int idx = filter == null ? -1 : present.indexOf(filter);
         filter = idx + 1 >= present.size() ? null : present.get(idx + 1);
         page = 0;
-        rebuild(lastInput, true);
+        pages = chunkSearch();
+        completion = computeCompletion(lastInput);
+        rowsDrawn = false;
+        return true;
     }
 
     private static String filterName(Suggestion.Source s) {
         if (s == null) return NEIGuess.tr("filter.all");
-        return s.label()
-            .isEmpty() ? NEIGuess.tr("filter.item") : s.label();
+        return switch (s) {
+            case PLAIN -> NEIGuess.tr("filter.item");
+            case EXTERNAL -> NEIGuess.tr("filter.external");
+            default -> s.label();
+        };
     }
 
-    private void turnPage(int delta) {
+    private boolean turnPage(int delta) {
         int n = pages.size();
-        if (n <= 1) return;
+        if (n <= 1) return false;
         page = ((page + delta) % n + n) % n;
         rowsDrawn = false;
-        hovered = -1;
+        return true;
     }
 
     private String computeCompletion(String input) {
-        if (input == null || input.isBlank() || !ModConfig.panel.ghostText) return "";
+        if (externalField != null || input.isBlank() || !ModConfig.panel.ghostText) return "";
         String key = input.toLowerCase(Locale.ROOT);
-        for (Suggestion suggestion : searchItems) {
-            String display = suggestion.display();
-            if (extendsInput(display, input, key)) return display;
+        for (SuggestionEngine.Page resultPage : pages) {
+            for (Suggestion suggestion : resultPage.items()) {
+                String display = suggestion.display();
+                if (extendsInput(display, input, key)) return display;
+            }
         }
         return "";
     }
@@ -253,10 +252,20 @@ public class SuggestOverlay
     }
 
     private boolean isCurrentPanel(GuiScreen screen) {
-        if (!visible || screen != trackedGui || !ModConfig.panel.enabled) return false;
-        ISuggestionField field = focusedField(screen);
-        return field == externalField && (field == null
-            || lastInput.equals(fieldText(field)) && Objects.equals(renderedFieldBounds, field.bounds()));
+        return ownsPanel(screen) && matchesRenderedField();
+    }
+
+    private boolean ownsPanel(GuiScreen screen) {
+        if (!visible || !ModConfig.panel.enabled
+            || screen != trackedGui
+            || screen != Minecraft.getMinecraft().currentScreen) return false;
+        return externalField == null ? NeiBridge.isSearchFocused() : focusedField(screen) == externalField;
+    }
+
+    private boolean matchesRenderedField() {
+        if (externalField == null) return lastInput.equals(NeiBridge.text());
+        return lastInput.equals(fieldText(externalField))
+            && Objects.equals(renderedFieldBounds, externalField.bounds());
     }
 
     @Override
@@ -347,11 +356,18 @@ public class SuggestOverlay
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         try {
-            if (bounds == null && !completion.isEmpty()) drawGhost(font, input);
+            ghostDrawn = bounds == null && !completion.isEmpty() && drawGhost(font, input);
             List<Suggestion> vis = current();
             visible = true;
             drawPanel(gui, font, vis, input, mx, my, bounds);
             rowsDrawn = true;
+            if (bounds != null && !helpHovered) {
+                int row = rowAt(mx, my);
+                if (row >= 0) {
+                    String preview = queryPreview(vis.get(row));
+                    if (preview != null) drawPanelTip(gui, font, mx, my, List.of(preview));
+                }
+            }
         } finally {
             GL11.glPopMatrix();
             if (bounds != null) GL11.glPopAttrib();
@@ -396,7 +412,7 @@ public class SuggestOverlay
         ph = h;
         rowTop = py + PAD + HEADER_H;
 
-        hovered = -1;
+        int hovered = -1;
         if (ModConfig.panel.hoverSelects && inside(mx, my)) {
             int local = Math.floorDiv(my - rowTop, LINE_H);
             if (local >= 0 && local < vis.size()) hovered = local;
@@ -462,29 +478,33 @@ public class SuggestOverlay
             NEIGuess.tr(externalField == null ? "help.complete.inline" : "help.complete.currentPage"),
             NEIGuess.tr("help.filter"),
             NEIGuess.tr(externalField == null ? "help.history" : "help.dismiss"));
+        drawPanelTip(gui, font, mx, my, lines);
+    }
+
+    private void drawPanelTip(GuiScreen gui, FontRenderer font, int mx, int my, List<String> lines) {
         int w = 0;
         for (String s : lines) w = Math.max(w, font.getStringWidth(s));
-        w += PAD * 2 + 2;
+        w = Math.min(w + PAD * 2 + 2, gui.width - 4);
         int h = lines.size() * (LINE_H - 2) + PAD * 2 + 2;
         int x = Math.max(2, Math.min(mx + 8, gui.width - w - 2));
         int y = Math.max(2, Math.min(my + 8, gui.height - h - 2));
         SuggestionPanelTheme.drawFrame(x, y, w, h);
         int ty = y + PAD + 1;
         for (String s : lines) {
-            font.drawString(s, x + PAD, ty, SuggestionPanelTheme.TEXT);
+            font.drawString(fit(font, s, w - PAD * 2), x + PAD, ty, SuggestionPanelTheme.TEXT);
             ty += LINE_H - 2;
         }
     }
 
-    private void drawGhost(FontRenderer font, String input) {
+    private boolean drawGhost(FontRenderer font, String input) {
         GuiTextField box = NeiBridge.innerBox();
-        if (box == null || box.getCursorPosition() != input.length()) return;
-        String rest = completion.substring(Math.min(input.length(), completion.length()));
-        if (rest.isEmpty()) return;
+        if (box == null || box.getCursorPosition() != input.length()) return false;
+        String rest = completion.substring(input.length());
         int x = box.xPosition + 4 + font.getStringWidth(input);
-        if (x + font.getStringWidth(rest) > box.xPosition + box.width - 4) return;
+        if (x + font.getStringWidth(rest) > box.xPosition + box.width - 4) return false;
         int y = box.yPosition + (box.height - 8) / 2;
         font.drawString(rest, x, y, SuggestionPanelTheme.SUBTLE_TEXT);
+        return true;
     }
 
     @Override
@@ -547,10 +567,15 @@ public class SuggestOverlay
     }
 
     public boolean handleMouseInput(GuiScreen screen, int mx, int my, int button, boolean pressed, int wheel) {
-        // A fresh press replaces any capture whose release was handled outside this hook.
-        if (pointerCapture.release(button) && !pressed) return true;
+        /*
+         * A fresh press replaces a capture whose release was handled outside this hook.
+         */
+        if (button >= 0) {
+            boolean wasCaptured = pointerCapture.release(button);
+            if (!pressed) return wasCaptured;
+        }
         boolean captured = pointerCapture.ownedBy(screen);
-        boolean overPanel = isCurrentPanel(screen) && inside(mx, my);
+        boolean overPanel = ownsPanel(screen) && inside(mx, my);
         if (button >= 0 && pressed && (captured || overPanel)) {
             // Capture before an action changes the panel's visibility or bounds.
             pointerCapture.press(screen, button);
@@ -559,7 +584,7 @@ public class SuggestOverlay
         }
         if (captured) return true;
         if (overPanel && wheel != 0) {
-            turnPage(wheel > 0 ? -1 : 1);
+            if (matchesRenderedField()) turnPage(wheel > 0 ? -1 : 1);
             return true;
         }
         if (button == 0 && pressed
@@ -574,10 +599,11 @@ public class SuggestOverlay
 
     @Override
     public boolean mouseClicked(GuiContainer gui, int mx, int my, int button) {
-        return externalField == null && isCurrentPanel(gui) && inside(mx, my) && clickPanel(mx, my, button);
+        return externalField == null && ownsPanel(gui) && inside(mx, my) && clickPanel(mx, my, button);
     }
 
     private boolean clickPanel(int mx, int my, int button) {
+        if (!matchesRenderedField() || !rowsAreCurrent()) return true;
         if (externalField == null) NeiBridge.setFocus(true);
         if (headerControlContains(mx, my, helpX - 2, Minecraft.getMinecraft().fontRenderer.getStringWidth("?") + 4))
             return true;
@@ -650,19 +676,20 @@ public class SuggestOverlay
     }
 
     public boolean handleExternalKey(GuiScreen screen, int key) {
-        if (key == Keyboard.KEY_NONE || externalField == null || !isCurrentPanel(screen)) return false;
-        return handleKey(key, lastInput, externalField, true);
+        if (key == Keyboard.KEY_NONE || externalField == null || !ownsPanel(screen)) return false;
+        if (key == Keyboard.KEY_ESCAPE) {
+            dismissExternal(externalField);
+            return true;
+        }
+        return matchesRenderedField() && handleKey(key, lastInput, externalField, true);
     }
 
     private boolean handleKey(int key, String input, ISuggestionField field, boolean panelOpen) {
-        if (field != null && key == Keyboard.KEY_ESCAPE) {
-            dismissExternal(field);
-            return true;
-        }
         if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
-            List<Suggestion> vis = current();
-            if (panelOpen && rowsAreCurrent() && hovered >= 0 && hovered < vis.size()) {
-                return apply(vis.get(hovered));
+            if (panelOpen && ModConfig.panel.hoverSelects) {
+                Point mouse = GuiDraw.getMousePosition();
+                int row = rowAt(mouse.x, mouse.y);
+                if (row >= 0) return apply(current().get(row));
             }
             if (field == null && !input.isBlank()) SearchHistoryStore.get()
                 .recordSearch(input);
@@ -670,37 +697,33 @@ public class SuggestOverlay
         }
         if (!panelOpen) return false;
         if (key == Keyboard.KEY_TAB) {
-            if (GuiScreen.isCtrlKeyDown()) {
-                if (input.isBlank()) turnPage(1);
-                else cycleFilter();
-                return true;
-            }
+            if (GuiScreen.isCtrlKeyDown()) return input.isBlank() ? turnPage(1) : cycleFilter();
             return !input.isBlank() && ModConfig.panel.ghostText && acceptCompletion(field, input);
         }
         int offset = OverlayKeyBindings.pagingOffset(key, ModConfig.panel.pagingKeys);
         if (offset != 0) {
             boolean arrow = key == Keyboard.KEY_LEFT || key == Keyboard.KEY_RIGHT;
             if (arrow && !input.isBlank() && ModConfig.panel.pagingNeedsEmptyInput) return false;
-            if (pages.size() <= 1) return false;
-            turnPage(offset);
-            return true;
+            return turnPage(offset);
         }
         return false;
     }
 
     private boolean acceptCompletion(ISuggestionField field, String input) {
+        if (!rowsAreCurrent()) return false;
         if (field == null) {
-            if (completion.isEmpty()) return false;
+            GuiTextField box = NeiBridge.innerBox();
+            if (!ghostDrawn || box == null || box.getCursorPosition() != input.length()) return false;
             NeiBridge.setText(completion);
             focusText = completion;
             return true;
         }
-        if (!rowsAreCurrent()) return false;
         String lowerInput = input.toLowerCase(Locale.ROOT);
         for (Suggestion suggestion : current()) {
-            if (!extendsInput(suggestion.display(), input, lowerInput)) continue;
             String value = field.suggestionText(suggestion);
-            if (value == null) continue;
+            if (value == null || value.equals(input)) continue;
+            if (!extendsInput(suggestion.display(), input, lowerInput) && !extendsInput(value, input, lowerInput))
+                continue;
             field.setText(value);
             focusText = fieldText(field);
             return true;
@@ -723,15 +746,18 @@ public class SuggestOverlay
     public List<String> handleTooltip(GuiContainer gui, int mx, int my, List<String> currenttip) {
         if (!shouldHideTooltipAt(mx, my)) return currenttip;
         List<String> out = new ArrayList<>();
-        int idx = helpHovered ? -1 : rowAt(mx, my);
+        int idx = externalField == null && !helpHovered ? rowAt(mx, my) : -1;
         if (idx >= 0) {
-            Suggestion s = current().get(idx);
-            if (!s.query()
-                .equals(s.display())) {
-                out.add(EnumChatFormatting.GRAY + NEIGuess.tr("tooltip.query", EnumChatFormatting.WHITE + s.query()));
-            }
+            String preview = queryPreview(current().get(idx));
+            if (preview != null) out.add(preview);
         }
         return out;
+    }
+
+    private String queryPreview(Suggestion row) {
+        String value = externalField == null ? row.query() : externalField.suggestionText(row);
+        if (value == null || value.equals(row.display())) return null;
+        return EnumChatFormatting.GRAY + NEIGuess.tr("tooltip.query", EnumChatFormatting.WHITE + value);
     }
 
     @Override

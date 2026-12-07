@@ -6,24 +6,32 @@ public interface ISuggestionField {
 
     String text();
 
-    /** Updates the field through the same change handler as typing. */
+    /**
+     * Updates the field through the same change handler as typing.
+     */
     void setText(String text);
 
     boolean isFocused();
 
-    /** Returns the field bounds in scaled screen coordinates, or {@code null} when unavailable. */
+    /**
+     * Returns the field bounds in scaled screen coordinates, or {@code null} when unavailable.
+     */
     Rectangle bounds();
 
     default boolean acceptsSuggestion(Suggestion suggestion) {
         return true;
     }
 
-    /** Change this value when the filter changes so the panel refreshes even if the text stays the same. */
+    /**
+     * Change this value when the filter changes independently of the text.
+     */
     default long suggestionRevision() {
         return 0;
     }
 
-    /** Returns the text to insert, or {@code null} to skip this suggestion. */
+    /**
+     * Defaults to the NEI query. A null value keeps the row visible without a preview or text to insert.
+     */
     default String suggestionText(Suggestion suggestion) {
         return suggestion.query();
     }

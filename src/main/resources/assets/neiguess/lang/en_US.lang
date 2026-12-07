@@ -110,6 +110,7 @@ neiguess.page.search=Search
 neiguess.panel.empty=No suggestions in this mode
 neiguess.filter.all=All
 neiguess.filter.item=Items
+neiguess.filter.external=Other mods
 neiguess.tooltip.query=Searches: %s
 
 neiguess.badge.pick=opened last time
