@@ -141,24 +141,25 @@ Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，�
 
 内置的收藏、历史、任务等来源也使用同一套 API 实现。
 
-#### 让自己的搜索框显示候选词
+#### 给其他搜索框显示候选面板
 
-接入后，玩家点进搜索框就会看到 NEI Guess 的候选面板。输入拼音也能找物品。选中一项会把搜索词填回当前搜索框，再由你的界面刷新结果。Tab 可以补全当前页的候选，Esc 可以收起面板。
+在客户端的 `initGui()` 里，建好搜索框后调用 `NEIGuessAPI.bindSearchField(screen, id, field)`。
+玩家点进这个框，就会弹出候选面板。选中一项后，搜索词会填回这个框。
 
-在客户端界面的 `initGui()` 中，创建搜索框后调用 `bindSearchField`。同一界面有多个搜索框时，每个框用不同的 ID。重新创建控件时沿用原来的 ID。
-
-下面的例子使用已有的 `GuiTextField`。从 `com.hfstudio.neiguess.api` 导入 `NEIGuessAPI` 和 `ISuggestionField`，并从 `java.awt` 导入 `Rectangle`。把 `refreshSearch()` 换成界面平时更新结果的方法。如果控件设置文字时就会刷新结果，可以省略这一步。
+下面用 `GuiTextField` 举例。`NEIGuessAPI` 和 `ISuggestionField` 在 `com.hfstudio.neiguess.api`，
+`Rectangle` 来自 `java.awt`。把 `refreshSearch()` 换成你界面里原有的刷新方法。
+如果 `setText()` 已经会刷新结果，可以省略这行。
 
 ```java
-NEIGuessAPI.bindSearchField(this, "examplemod.item_search", new ISuggestionField() {
+NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
     @Override
     public String text() {
         return searchBox.getText();
     }
 
     @Override
-    public void setText(String text) {
-        searchBox.setText(text);
+    public void setText(String value) {
+        searchBox.setText(value);
         searchBox.setCursorPositionEnd();
         refreshSearch();
     }
@@ -170,15 +171,16 @@ NEIGuessAPI.bindSearchField(this, "examplemod.item_search", new ISuggestionField
 
     @Override
     public Rectangle bounds() {
-        if (!searchBox.getVisible()) return null;
-        return new Rectangle(searchBox.xPosition, searchBox.yPosition, searchBox.width, searchBox.height);
+        return searchBox.getVisible()
+            ? new Rectangle(searchBox.xPosition, searchBox.yPosition, searchBox.width, searchBox.height)
+            : null;
     }
 });
 ```
 
-如果输入框画在缩放或移动过的面板里，`bounds()` 要返回它在整个界面中的位置和大小。搜索框暂时不可用时返回 `null`。如果在界面还开着时移除了搜索框，用绑定时的 ID 调用 `unbindSearchField`。
-
-默认使用 NEI Guess 的候选和搜索词。可以覆盖 `acceptsSuggestion` 来筛选候选，或者覆盖 `suggestionText` 来改写填入的文字。筛选条件变了而输入没变时，让 `suggestionRevision()` 返回一个新值，面板就会刷新。
+- 同一个界面有多个搜索框时，每个框用不同的 `id`。重建时沿用原 `id`。如果界面还开着但搜索框被移除，调用 `NEIGuessAPI.unbindSearchField(screen, id)`。
+- `bounds()` 用搜索框在整个界面上实际画出来的位置和大小。搜索框暂时不可用时返回 `null`。
+- 想筛选候选时，覆盖 `acceptsSuggestion()`。想改写填入的文字，覆盖 `suggestionText()`。筛选条件变了但输入没变时，让 `suggestionRevision()` 返回一个新值。
 
 ## 与 JEI Guess 相比
 
