@@ -141,10 +141,13 @@ Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，�
 
 内置的收藏、历史、任务等来源也使用同一套 API 实现。
 
-#### 给其他搜索框显示候选面板
+#### 给自己的搜索框加候选面板
 
-在客户端的 `initGui()` 里，建好搜索框后调用 `NEIGuessAPI.bindSearchField(screen, id, field)`。
-玩家点进这个框，就会弹出候选面板。选中一项后，搜索词会填回这个框。
+- **直接用 NEI Guess 的候选。** 建好搜索框后，在界面的 `initGui()` 里调用 `NEIGuessAPI.bindSearchField(screen, id, field)`。玩家点进搜索框就会看到候选，选中后会把搜索词填回这个框。
+- **加自己的候选。** 用 `NEIGuessAPI.registerSource(...)` 提供你想推荐的内容，比如终端里有哪些 ME 接口。候选来源是共享的。如果这些候选只服务你的界面，就在该界面打开时才提供。可以用 `acceptsSuggestion(...)` 控制当前搜索框显示哪些候选。
+
+<details>
+<summary>查看 GuiTextField 接入示例</summary>
 
 下面用 `GuiTextField` 举例。`NEIGuessAPI` 和 `ISuggestionField` 在 `com.hfstudio.neiguess.api`，
 `Rectangle` 来自 `java.awt`。把 `refreshSearch()` 换成你界面里原有的刷新方法。
@@ -180,7 +183,9 @@ NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
 
 - 同一个界面有多个搜索框时，每个框用不同的 `id`。重建时沿用原 `id`。如果界面还开着但搜索框被移除，调用 `NEIGuessAPI.unbindSearchField(screen, id)`。
 - `bounds()` 用搜索框在整个界面上实际画出来的位置和大小。搜索框暂时不可用时返回 `null`。
-- 想筛选候选时，覆盖 `acceptsSuggestion()`。想改写填入的文字，覆盖 `suggestionText()`。筛选条件变了但输入没变时，让 `suggestionRevision()` 返回一个新值。
+- 想改写填入的文字，覆盖 `suggestionText()`。筛选条件变了但输入没变时，让 `suggestionRevision()` 返回一个新值。
+
+</details>
 
 ## 与 JEI Guess 相比
 
