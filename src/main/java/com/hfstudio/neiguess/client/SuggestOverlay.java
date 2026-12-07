@@ -66,6 +66,7 @@ public class SuggestOverlay
     private String completion = "";
     private int hovered = -1;
     private boolean visible = false;
+    private boolean rowsDrawn;
     private int px, py, pw, ph, rowTop;
     private int chipX, chipW, helpX;
     private boolean helpHovered = false;
@@ -101,6 +102,7 @@ public class SuggestOverlay
 
     private void hide() {
         visible = false;
+        rowsDrawn = false;
         lastInput = NONE;
         completion = "";
         helpHovered = false;
@@ -135,7 +137,8 @@ public class SuggestOverlay
             pages = new ArrayList<>();
             NEIGuess.LOG.warn("Building suggestions failed", t);
         }
-        completion = computeCompletion(input);
+        rowsDrawn = false;
+        completion = externalField == null ? computeCompletion(input) : "";
         if (page >= pages.size()) page = 0;
         hovered = -1;
     }
@@ -176,18 +179,23 @@ public class SuggestOverlay
         int n = pages.size();
         if (n <= 1) return;
         page = ((page + delta) % n + n) % n;
+        rowsDrawn = false;
         hovered = -1;
     }
 
     private String computeCompletion(String input) {
         if (input == null || input.isBlank() || !ModConfig.panel.ghostText) return "";
         String key = input.toLowerCase(Locale.ROOT);
-        for (Suggestion s : searchItems) {
-            String d = s.display();
-            if (d.length() > input.length() && d.toLowerCase(Locale.ROOT)
-                .startsWith(key)) return d;
+        for (Suggestion suggestion : searchItems) {
+            String display = suggestion.display();
+            if (extendsInput(display, input, key)) return display;
         }
         return "";
+    }
+
+    private static boolean extendsInput(String display, String input, String lowerInput) {
+        return display.length() > input.length() && display.toLowerCase(Locale.ROOT)
+            .startsWith(lowerInput);
     }
 
     private static String fit(FontRenderer font, String text, int maxWidth) {
@@ -198,7 +206,9 @@ public class SuggestOverlay
     }
 
     void updateScreen() {
-        if (trackedGui != Minecraft.getMinecraft().currentScreen) track(null, null);
+        GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+        if (trackedGui != screen) track(null, null);
+        if (screen == null) pointerCapture.clear();
     }
 
     private void track(GuiScreen screen, ISuggestionField field) {
@@ -328,6 +338,7 @@ public class SuggestOverlay
             List<Suggestion> vis = current();
             visible = true;
             drawPanel(gui, font, vis, input, mx, my, bounds);
+            rowsDrawn = true;
         } finally {
             GL11.glPopMatrix();
             if (bounds != null) GL11.glPopAttrib();
@@ -475,7 +486,7 @@ public class SuggestOverlay
     }
 
     private int rowAt(int mx, int my) {
-        if (!visible || !inside(mx, my)) return -1;
+        if (!visible || !rowsDrawn || !inside(mx, my)) return -1;
         int local = Math.floorDiv(my - rowTop, LINE_H);
         return local >= 0 && local < current().size() ? local : -1;
     }
@@ -515,7 +526,8 @@ public class SuggestOverlay
     }
 
     public boolean handleMouseInput(GuiScreen screen, int mx, int my, int button, boolean pressed, int wheel) {
-        if (!pressed && pointerCapture.release(button)) return true;
+        // A fresh press replaces any capture whose release was handled outside this hook.
+        if (pointerCapture.release(button) && !pressed) return true;
         boolean captured = pointerCapture.ownedBy(screen);
         boolean overPanel = isCurrentPanel(screen) && inside(mx, my);
         if (button >= 0 && pressed && (captured || overPanel)) {
@@ -644,7 +656,7 @@ public class SuggestOverlay
                 else cycleFilter();
                 return true;
             }
-            return !input.isBlank() && !completion.isEmpty() && acceptCompletion(field);
+            return !input.isBlank() && ModConfig.panel.ghostText && acceptCompletion(field, input);
         }
         int offset = OverlayKeyBindings.pagingOffset(key, ModConfig.panel.pagingKeys);
         if (offset != 0) {
@@ -657,15 +669,17 @@ public class SuggestOverlay
         return false;
     }
 
-    private boolean acceptCompletion(ISuggestionField field) {
+    private boolean acceptCompletion(ISuggestionField field, String input) {
         if (field == null) {
+            if (completion.isEmpty()) return false;
             NeiBridge.setText(completion);
             focusText = completion;
             return true;
         }
+        if (!rowsDrawn) return false;
+        String lowerInput = input.toLowerCase(Locale.ROOT);
         for (Suggestion suggestion : current()) {
-            if (!suggestion.display()
-                .equals(completion)) continue;
+            if (!extendsInput(suggestion.display(), input, lowerInput)) continue;
             String value = field.suggestionText(suggestion);
             if (value == null) continue;
             field.setText(value);

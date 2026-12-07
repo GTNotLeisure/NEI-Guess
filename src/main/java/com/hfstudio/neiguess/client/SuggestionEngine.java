@@ -102,22 +102,24 @@ public class SuggestionEngine {
         return browsePages(rows());
     }
 
-    static List<Page> browsePages(int rows) {
+    static List<Page> browsePages(int pageRows) {
         List<Page> out = new ArrayList<>();
         if (!ModConfig.panel.enabled) return out;
-        addChunks(out, NEIGuess.tr("page.mixed"), buildMixed(), rows);
-        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), rows);
+        int sourceLimit = rows() * MAX_PAGES_PER_SOURCE;
+        addChunks(out, NEIGuess.tr("page.mixed"), buildMixed(), pageRows, sourceLimit);
+        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), pageRows, sourceLimit);
         for (ISuggestionSource s : pageOrder()) {
-            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), rows);
+            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), pageRows, sourceLimit);
         }
         return out;
     }
 
-    private static void addChunks(List<Page> out, String label, List<Suggestion> all, int rows) {
+    private static void addChunks(List<Page> out, String label, List<Suggestion> all, int pageRows, int sourceLimit) {
         if (all == null || all.isEmpty()) return;
-        int total = Math.min(MAX_PAGES_PER_SOURCE, (all.size() + rows - 1) / rows);
+        int size = Math.min(all.size(), sourceLimit);
+        int total = (size + pageRows - 1) / pageRows;
         for (int i = 0; i < total; i++) {
-            List<Suggestion> chunk = new ArrayList<>(all.subList(i * rows, Math.min((i + 1) * rows, all.size())));
+            List<Suggestion> chunk = new ArrayList<>(all.subList(i * pageRows, Math.min((i + 1) * pageRows, size)));
             out.add(new Page(total > 1 ? label + " " + (i + 1) + "/" + total : label, chunk));
         }
     }
