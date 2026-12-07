@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -62,6 +63,7 @@ public class SuggestOverlay
     private String lastInput = NONE;
     private long lastSearchRevision = -1;
     private long lastAliasRevision = -1;
+    private long lastFieldRevision;
     private int lastItemGeneration = -1;
     private String completion = "";
     private int hovered = -1;
@@ -113,9 +115,12 @@ public class SuggestOverlay
         long revision = Match.revision();
         long aliasRevision = ClientSearchAliases.INSTANCE.revision();
         int itemGeneration = ItemIndexes.generation();
+        ISuggestionField field = externalField;
+        long fieldRevision = field == null ? 0 : field.suggestionRevision();
         if (!force && input.equals(lastInput)
             && lastSearchRevision == revision
             && lastAliasRevision == aliasRevision
+            && lastFieldRevision == fieldRevision
             && lastItemGeneration == itemGeneration) return;
         if (!input.equals(lastInput)) {
             page = 0;
@@ -125,16 +130,23 @@ public class SuggestOverlay
         lastSearchRevision = revision;
         lastAliasRevision = aliasRevision;
         lastItemGeneration = itemGeneration;
+        lastFieldRevision = fieldRevision;
+        Predicate<Suggestion> scope = field == null ? null : field::acceptsSuggestion;
         try {
             if (input.isBlank()) {
-                pages = SuggestionEngine.browsePages(rows());
+                pages = SuggestionEngine.browsePages(rows(), scope);
                 searchItems = new ArrayList<>();
             } else {
-                searchItems = SuggestionEngine.filter(input, 64, externalField == null);
+                List<Suggestion> candidates = SuggestionEngine.filter(input, 64, field == null);
+                searchItems = scope == null ? candidates
+                    : candidates.stream()
+                        .filter(scope)
+                        .toList();
                 pages = chunkSearch();
             }
         } catch (Throwable t) {
             pages = new ArrayList<>();
+            searchItems = new ArrayList<>();
             NEIGuess.LOG.warn("Building suggestions failed", t);
         }
         rowsDrawn = false;
@@ -230,9 +242,11 @@ public class SuggestOverlay
     }
 
     private static ISuggestionField focusedField(GuiScreen screen) {
-        return screen == Minecraft.getMinecraft().currentScreen && screen instanceof SuggestionFieldAccess access
-            ? access.neiguess$focusedField()
-            : null;
+        if (screen != Minecraft.getMinecraft().currentScreen || !(screen instanceof SuggestionFieldAccess access)) {
+            return null;
+        }
+        ISuggestionField field = access.neiguess$focusedField();
+        return field != null && !NeiBridge.isSearchFocused() ? field : null;
     }
 
     private static String fieldText(ISuggestionField field) {
@@ -485,23 +499,27 @@ public class SuggestOverlay
         return mx >= x && mx < x + width && my >= py + PAD - 1 && my < rowTop - 1;
     }
 
+    private boolean rowsAreCurrent() {
+        return rowsDrawn && (externalField == null || externalField.suggestionRevision() == lastFieldRevision);
+    }
+
     private int rowAt(int mx, int my) {
-        if (!visible || !rowsDrawn || !inside(mx, my)) return -1;
+        if (!visible || !rowsAreCurrent() || !inside(mx, my)) return -1;
         int local = Math.floorDiv(my - rowTop, LINE_H);
         return local >= 0 && local < current().size() ? local : -1;
     }
 
-    private void apply(Suggestion s) {
+    private boolean apply(Suggestion s) {
         ISuggestionField field = externalField;
         if (field != null) {
             String value = field.suggestionText(s);
-            if (value == null) return;
+            if (value == null) return false;
             field.setText(value);
             page = 0;
             filter = null;
             hide();
             if (ModConfig.panel.closeAfterApply) dismissExternal(field);
-            return;
+            return true;
         }
         String q = SuggestionEngine.fixQuery(s.query());
         NeiBridge.setText(q);
@@ -517,6 +535,7 @@ public class SuggestOverlay
             NeiBridge.setFocus(true);
             focusText = q;
         }
+        return true;
     }
 
     private void dismissExternal(ISuggestionField field) {
@@ -582,14 +601,13 @@ public class SuggestOverlay
 
     @Override
     public void onMouseClicked(GuiContainer gui, int mx, int my, int button) {
-        if (focusedField(gui) != null) return;
-        if (NeiBridge.searchContains(mx, my)) {
+        if (NeiBridge.isSearchVisible() && NeiBridge.searchContains(mx, my)) {
             track(gui, null);
             activated = true;
             clickedSearch = true;
             return;
         }
-        if (visible && inside(mx, my)) return;
+        if (focusedField(gui) != null || visible && inside(mx, my)) return;
         if (button == 0 || button == 1) recordPick(mx, my);
     }
 
@@ -641,9 +659,8 @@ public class SuggestOverlay
         }
         if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
             List<Suggestion> vis = current();
-            if (panelOpen && hovered >= 0 && hovered < vis.size()) {
-                apply(vis.get(hovered));
-                return true;
+            if (panelOpen && rowsAreCurrent() && hovered >= 0 && hovered < vis.size()) {
+                return apply(vis.get(hovered));
             }
             if (field == null && !input.isBlank()) SearchHistoryStore.get()
                 .recordSearch(input);
@@ -676,7 +693,7 @@ public class SuggestOverlay
             focusText = completion;
             return true;
         }
-        if (!rowsDrawn) return false;
+        if (!rowsAreCurrent()) return false;
         String lowerInput = input.toLowerCase(Locale.ROOT);
         for (Suggestion suggestion : current()) {
             if (!extendsInput(suggestion.display(), input, lowerInput)) continue;

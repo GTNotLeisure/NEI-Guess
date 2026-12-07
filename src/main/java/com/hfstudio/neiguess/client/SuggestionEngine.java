@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 
@@ -99,27 +100,32 @@ public class SuggestionEngine {
     }
 
     public static List<Page> browsePages() {
-        return browsePages(rows());
+        return browsePages(rows(), null);
     }
 
-    static List<Page> browsePages(int pageRows) {
+    static List<Page> browsePages(int pageRows, Predicate<Suggestion> scope) {
         List<Page> out = new ArrayList<>();
         if (!ModConfig.panel.enabled) return out;
         int sourceLimit = rows() * MAX_PAGES_PER_SOURCE;
-        addChunks(out, NEIGuess.tr("page.mixed"), buildMixed(), pageRows, sourceLimit);
-        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), pageRows, sourceLimit);
+        addChunks(out, NEIGuess.tr("page.mixed"), buildMixed(), scope, pageRows, sourceLimit);
+        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), scope, pageRows, sourceLimit);
         for (ISuggestionSource s : pageOrder()) {
-            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), pageRows, sourceLimit);
+            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), scope, pageRows, sourceLimit);
         }
         return out;
     }
 
-    private static void addChunks(List<Page> out, String label, List<Suggestion> all, int pageRows, int sourceLimit) {
-        if (all == null || all.isEmpty()) return;
-        int size = Math.min(all.size(), sourceLimit);
+    private static void addChunks(List<Page> out, String label, List<Suggestion> all, Predicate<Suggestion> scope,
+        int pageRows, int sourceLimit) {
+        List<Suggestion> candidates = scope == null ? all
+            : all.stream()
+                .filter(scope)
+                .toList();
+        int size = Math.min(candidates.size(), sourceLimit);
         int total = (size + pageRows - 1) / pageRows;
         for (int i = 0; i < total; i++) {
-            List<Suggestion> chunk = new ArrayList<>(all.subList(i * pageRows, Math.min((i + 1) * pageRows, size)));
+            List<Suggestion> chunk = new ArrayList<>(
+                candidates.subList(i * pageRows, Math.min((i + 1) * pageRows, size)));
             out.add(new Page(total > 1 ? label + " " + (i + 1) + "/" + total : label, chunk));
         }
     }

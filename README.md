@@ -184,6 +184,9 @@ NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
 默认将候选的 NEI 搜索词写回。宿主使用其他搜索语法时，可覆盖 `suggestionText(Suggestion)`
 转换候选内容。`Esc` 可收起面板，`Tab` 在当前页有文字补全时才会被接管。
 
+可覆盖 `acceptsSuggestion(Suggestion)`，从 NEI Guess 已生成的候选中筛掉与当前界面无关的条目。
+若筛选依据会在搜索词不变时变化，可更新 `suggestionRevision()` 的返回值，让面板重新构建。
+
 
 ## 与 JEI Guess 相比
 
