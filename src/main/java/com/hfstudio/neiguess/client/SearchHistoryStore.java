@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.Iterator;
@@ -40,6 +41,7 @@ public class SearchHistoryStore {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Deque<String> chatMentions = new ArrayDeque<>();
     private final LinkedHashSet<String> favorites = new LinkedHashSet<>();
+    private List<String> favoriteSnapshot;
     private final LinkedHashSet<String> banned = new LinkedHashSet<>();
     private final Map<String, Map<String, Integer>> picks = new LinkedHashMap<>();
     private final Map<String, String> itemNames = new LinkedHashMap<>();
@@ -116,6 +118,7 @@ public class SearchHistoryStore {
             chatMentions.clear();
             if (d.chatMentions != null) chatMentions.addAll(d.chatMentions);
             favorites.clear();
+            favoriteSnapshot = null;
             if (d.favorites != null) favorites.addAll(d.favorites);
             banned.clear();
             if (d.banned != null) banned.addAll(d.banned);
@@ -350,8 +353,14 @@ public class SearchHistoryStore {
         if (w == null) return false;
         boolean now = !favorites.remove(w);
         if (now) favorites.add(w);
+        favoriteSnapshot = null;
         saveLater();
         return now;
+    }
+
+    synchronized List<String> favoriteSnapshot() {
+        if (favoriteSnapshot == null) favoriteSnapshot = Collections.unmodifiableList(new ArrayList<>(favorites));
+        return favoriteSnapshot;
     }
 
     public synchronized List<String> favorites(int limit) {

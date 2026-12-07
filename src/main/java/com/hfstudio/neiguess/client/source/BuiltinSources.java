@@ -5,6 +5,9 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.hfstudio.neiguess.api.ISuggestionSource;
 import com.hfstudio.neiguess.api.NEIGuessAPI;
@@ -83,6 +86,19 @@ public class BuiltinSources {
         public int color() {
             return kind.color;
         }
+
+        @Override
+        public List<Suggestion> browse(int limit) {
+            return browse(limit, null);
+        }
+
+        @Override
+        public abstract List<Suggestion> browse(int limit, Predicate<Suggestion> accepts);
+
+        protected static List<Suggestion> select(Stream<Suggestion> rows, int limit, Predicate<Suggestion> accepts) {
+            return (accepts == null ? rows : rows.filter(accepts)).limit(Math.max(0, limit))
+                .collect(Collectors.toCollection(ArrayList::new));
+        }
     }
 
     private static class Recent extends Builtin {
@@ -97,22 +113,29 @@ public class BuiltinSources {
         }
 
         @Override
-        public List<Suggestion> browse(int limit) {
-            List<Suggestion> out = new ArrayList<>();
-            for (String w : recentWords(limit)) out.add(word(w, Source.RECENT, ""));
-            return out;
+        public List<Suggestion> browse(int limit, Predicate<Suggestion> accepts) {
+            return select(
+                recentWords(accepts == null ? limit : Integer.MAX_VALUE).stream()
+                    .map(w -> word(w, Source.RECENT, "")),
+                limit,
+                accepts);
         }
 
         @Override
         public List<Suggestion> match(String input, int limit) {
-            List<Suggestion> out = new ArrayList<>();
+            return match(input, limit, null);
+        }
+
+        @Override
+        public List<Suggestion> match(String input, int limit, Predicate<Suggestion> accepts) {
             String typed = input.trim();
-            for (String w : recentWords(40)) {
-                if (out.size() >= limit) break;
-                if (!w.equalsIgnoreCase(typed) && PinyinBridge.matches(w, typed, ModConfig.panel.prefixOnly))
-                    out.add(word(w, Source.RECENT, ""));
-            }
-            return out;
+            return select(
+                recentWords(accepts == null ? 40 : Integer.MAX_VALUE).stream()
+                    .filter(
+                        w -> !w.equalsIgnoreCase(typed) && PinyinBridge.matches(w, typed, ModConfig.panel.prefixOnly))
+                    .map(w -> word(w, Source.RECENT, "")),
+                limit,
+                accepts);
         }
     }
 
@@ -128,18 +151,28 @@ public class BuiltinSources {
         }
 
         @Override
-        public List<Suggestion> browse(int limit) {
-            return QuestTracker.suggestions(limit);
+        public List<Suggestion> browse(int limit, Predicate<Suggestion> accepts) {
+            if (accepts == null) return QuestTracker.suggestions(limit);
+            return select(
+                QuestTracker.suggestions(Integer.MAX_VALUE)
+                    .stream(),
+                limit,
+                accepts);
         }
 
         @Override
         public List<Suggestion> match(String input, int limit) {
-            List<Suggestion> out = new ArrayList<>();
-            for (Suggestion s : QuestTracker.suggestions(60)) {
-                if (out.size() >= limit) break;
-                if (PinyinBridge.matches(s.display(), input, ModConfig.panel.prefixOnly)) out.add(s);
-            }
-            return out;
+            return match(input, limit, null);
+        }
+
+        @Override
+        public List<Suggestion> match(String input, int limit, Predicate<Suggestion> accepts) {
+            return select(
+                QuestTracker.suggestions(accepts == null ? 60 : Integer.MAX_VALUE)
+                    .stream()
+                    .filter(s -> PinyinBridge.matches(s.display(), input, ModConfig.panel.prefixOnly)),
+                limit,
+                accepts);
         }
     }
 
@@ -155,11 +188,14 @@ public class BuiltinSources {
         }
 
         @Override
-        public List<Suggestion> browse(int limit) {
+        public List<Suggestion> browse(int limit, Predicate<Suggestion> accepts) {
             SearchHistoryStore store = SearchHistoryStore.get();
-            List<Suggestion> out = new ArrayList<>();
-            for (String w : store.frequent(limit)) out.add(word(w, Source.FREQUENT, "x" + store.countOf(w)));
-            return out;
+            return select(
+                store.frequent(accepts == null ? limit : Integer.MAX_VALUE)
+                    .stream()
+                    .map(w -> word(w, Source.FREQUENT, "x" + store.countOf(w))),
+                limit,
+                accepts);
         }
     }
 
@@ -175,11 +211,14 @@ public class BuiltinSources {
         }
 
         @Override
-        public List<Suggestion> browse(int limit) {
-            List<Suggestion> out = new ArrayList<>();
-            for (String w : SearchHistoryStore.get()
-                .chatRecent(limit)) out.add(Suggestion.of(w, NeiBridge.escape(w), Source.CHAT));
-            return out;
+        public List<Suggestion> browse(int limit, Predicate<Suggestion> accepts) {
+            return select(
+                SearchHistoryStore.get()
+                    .chatRecent(accepts == null ? limit : Integer.MAX_VALUE)
+                    .stream()
+                    .map(w -> Suggestion.of(w, NeiBridge.escape(w), Source.CHAT)),
+                limit,
+                accepts);
         }
     }
 
@@ -199,21 +238,22 @@ public class BuiltinSources {
         }
 
         @Override
-        public List<Suggestion> browse(int limit) {
+        public List<Suggestion> browse(int limit, Predicate<Suggestion> accepts) {
             List<String> words = Lexicon.recommendWords();
-            List<Suggestion> out = new ArrayList<>();
-            if (limit >= words.size()) {
-                for (String w : words) out.add(word(w, Source.RANDOM, ""));
-                return out;
+            if (limit < words.size()) {
+                long now = System.currentTimeMillis();
+                if (now - shuffledAt > 60_000L || shuffled.size() != words.size()) {
+                    shuffledAt = now;
+                    shuffled = new ArrayList<>(words);
+                    Collections.shuffle(shuffled, random);
+                }
+                words = shuffled;
             }
-            long now = System.currentTimeMillis();
-            if (now - shuffledAt > 60_000L || shuffled.size() != words.size()) {
-                shuffledAt = now;
-                shuffled = new ArrayList<>(words);
-                Collections.shuffle(shuffled, random);
-            }
-            for (String w : shuffled.subList(0, limit)) out.add(word(w, Source.RANDOM, ""));
-            return out;
+            return select(
+                words.stream()
+                    .map(w -> word(w, Source.RANDOM, "")),
+                limit,
+                accepts);
         }
     }
 }

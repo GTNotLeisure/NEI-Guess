@@ -141,6 +141,51 @@ Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，�
 
 内置的收藏、历史、任务等来源也使用同一套 API 实现。
 
+#### 在其他界面的搜索框中启用候选面板
+
+如果你想让自己模组的 GUI 搜索框（例如终端或物品过滤框）也用上 NEI Guess 的候选面板，只需要在界面的 `initGui()` 里把搜索框绑定过来即可。玩家聚焦或输入时会自动弹出候选列表（支持拼音和中文别名），点选条目或按 `Tab` 补全后，内容会填回你的搜索框并触发刷新；按 `Esc` 可收起面板。
+
+以常见的 `GuiTextField` 为例（`NEIGuessAPI` 与 `ISuggestionField` 位于 `com.hfstudio.neiguess.api`，`Rectangle` 来自 `java.awt`）：
+
+```java
+NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
+    @Override
+    public String text() {
+        return searchBox.getText();
+    }
+
+    @Override
+    public void setText(String text) {
+        searchBox.setText(text);
+        searchBox.setCursorPositionEnd();
+        refreshSearch(); // 若你的控件在 setText 时会自动刷新列表，这一行可省略
+    }
+
+    @Override
+    public boolean isFocused() {
+        return searchBox.isFocused();
+    }
+
+    @Override
+    public Rectangle bounds() {
+        return searchBox.getVisible()
+            ? new Rectangle(searchBox.xPosition, searchBox.yPosition, searchBox.width, searchBox.height)
+            : null;
+    }
+});
+```
+
+常见场景处理：
+
+| 场景 | 做法 |
+|---|---|
+| 同一界面有多个搜索框 | 为每个搜索框传入不同的 `id`；`initGui()` 重建控件时沿用原 `id` 即可自动覆盖。 |
+| 界面未关闭但移除了搜索框 | 调用 `NEIGuessAPI.unbindSearchField(screen, id)` 解除绑定。 |
+| 控件隐藏或位于缩放/平移面板内 | `bounds()` 返回输入框在屏幕上的实际位置和宽高；暂时不可用时返回 `null`。 |
+| 过滤候选或改写填入的文字 | 覆盖 `acceptsSuggestion(suggestion)` 筛掉不需要的条目；覆盖 `suggestionText(suggestion)` 转成你自己的搜索语法（返回 `null` 表示跳过该项）。 |
+| 输入没变但界面筛选条件变了 | 覆盖 `suggestionRevision()` 并在条件变化时返回新值，面板就会重新刷新候选。 |
+| 添加界面专属的推荐词 | 用 `NEIGuessAPI.registerSource(...)` 注册来源；由于来源全局共享，可在来源的 `enabled()` 中判断界面是否打开，或配合 `acceptsSuggestion` 控制显示范围。 |
+
 ## 与 JEI Guess 相比
 
 NEI Guess 在原版思路上做了一些针对 1.7.10 和 GTNH 环境的改进：

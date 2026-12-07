@@ -39,6 +39,7 @@ public class ClientProxy extends CommonProxy {
         ClientSearchAliases.INSTANCE.initialize();
         BuiltinSources.registerAll();
         MinecraftForge.EVENT_BUS.register(ClientEvents.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(SuggestOverlay.INSTANCE);
         FMLCommonHandler.instance()
             .bus()
             .register(ClientEvents.INSTANCE);

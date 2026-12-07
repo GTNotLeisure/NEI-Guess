@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 
@@ -27,16 +28,28 @@ public class SuggestionEngine {
 
     private static final int FULL_PAGE_LIMIT = 60;
     private static final int MAX_PAGES_PER_SOURCE = 6;
+    private static final SuggestionEngine UNSCOPED = new SuggestionEngine(null);
+    private final Predicate<Suggestion> scope;
 
     public record Page(String label, List<Suggestion> items) {}
 
-    private SuggestionEngine() {}
+    private SuggestionEngine(Predicate<Suggestion> scope) {
+        this.scope = scope;
+    }
+
+    private static SuggestionEngine forScope(Predicate<Suggestion> scope) {
+        return scope == null ? UNSCOPED : new SuggestionEngine(scope);
+    }
+
+    private boolean accepts(Suggestion row) {
+        return scope == null || scope.test(row);
+    }
 
     private static int rows() {
         return ModConfig.panel.rowsPerPage;
     }
 
-    static int quotaFor(ISuggestionSource source) {
+    private static int quotaFor(ISuggestionSource source) {
         int q = BuiltinSources.builtinQuota(source.id());
         if (q >= 0) return q;
         for (String rule : ModConfig.quota.extra) {
@@ -70,59 +83,84 @@ public class SuggestionEngine {
         return out;
     }
 
-    private static List<Suggestion> safeBrowse(ISuggestionSource s, int limit) {
+    private List<Suggestion> safeBrowse(ISuggestionSource s, int limit) {
         if (limit <= 0) return new ArrayList<>();
         try {
-            return s.enabled() ? s.browse(limit) : new ArrayList<>();
+            if (!s.enabled()) return List.of();
+            List<Suggestion> rows = scope == null ? s.browse(limit) : s.browse(limit, scope);
+            return rows == null ? List.of() : rows;
         } catch (Throwable t) {
             return new ArrayList<>();
         }
     }
 
-    private static List<Suggestion> safeMatch(ISuggestionSource s, String input, int limit) {
+    private List<Suggestion> safeMatch(ISuggestionSource s, String input, int limit) {
         if (limit <= 0) return new ArrayList<>();
         try {
-            return s.enabled() ? s.match(input, limit) : new ArrayList<>();
+            if (!s.enabled()) return List.of();
+            List<Suggestion> rows = scope == null ? s.match(input, limit) : s.match(input, limit, scope);
+            return rows == null ? List.of() : rows;
         } catch (Throwable t) {
             return new ArrayList<>();
         }
     }
 
     public static List<Suggestion> buildMixed() {
+        return UNSCOPED.mixedRows();
+    }
+
+    private List<Suggestion> mixedRows() {
         List<Suggestion> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (ISuggestionSource s : mixedOrder()) {
-            for (Suggestion sug : safeBrowse(s, quotaFor(s))) add(out, seen, s.id() + ":" + sug.display(), sug);
+            addSourceRows(out, seen, s.id(), safeBrowse(s, quotaFor(s)));
         }
         List<Suggestion> all = finish(out);
         return all.size() <= rows() ? all : new ArrayList<>(all.subList(0, rows()));
     }
 
     public static List<Page> browsePages() {
+        return browsePages(rows(), null);
+    }
+
+    public static List<Page> browsePages(int pageRows, Predicate<Suggestion> scope) {
+        return forScope(scope).buildPages(pageRows);
+    }
+
+    private List<Page> buildPages(int pageRows) {
         List<Page> out = new ArrayList<>();
-        if (!ModConfig.panel.enabled) return out;
-        List<Suggestion> mixed = buildMixed();
-        if (!mixed.isEmpty()) out.add(new Page(NEIGuess.tr("page.mixed"), mixed));
-        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT));
+        if (!ModConfig.panel.enabled || pageRows <= 0) return out;
+        int sourceLimit = rows() * MAX_PAGES_PER_SOURCE;
+        addChunks(out, NEIGuess.tr("page.mixed"), mixedRows(), pageRows, sourceLimit);
+        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), pageRows, sourceLimit);
         for (ISuggestionSource s : pageOrder()) {
-            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)));
+            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), pageRows, sourceLimit);
         }
         return out;
     }
 
-    private static void addChunks(List<Page> out, String label, List<Suggestion> all) {
-        int rows = rows();
-        if (all == null || all.isEmpty()) return;
-        int total = Math.min(MAX_PAGES_PER_SOURCE, (all.size() + rows - 1) / rows);
+    private static void addChunks(List<Page> out, String label, List<Suggestion> candidates, int pageRows,
+        int sourceLimit) {
+        int size = Math.min(candidates.size(), sourceLimit);
+        int total = size == 0 ? 0 : 1 + (size - 1) / pageRows;
         for (int i = 0; i < total; i++) {
-            List<Suggestion> chunk = new ArrayList<>(all.subList(i * rows, Math.min((i + 1) * rows, all.size())));
+            List<Suggestion> chunk = new ArrayList<>(
+                candidates.subList(i * pageRows, Math.min((i + 1) * pageRows, size)));
             out.add(new Page(total > 1 ? label + " " + (i + 1) + "/" + total : label, chunk));
         }
     }
 
     public static List<Suggestion> filter(String input, int limit) {
+        return UNSCOPED.searchRows(input, limit);
+    }
+
+    public static List<Suggestion> filter(String input, int limit, Predicate<Suggestion> scope) {
+        return forScope(scope).searchRows(input, limit);
+    }
+
+    private List<Suggestion> searchRows(String input, int limit) {
         if (!ModConfig.panel.enabled) return new ArrayList<>();
-        if (input == null || input.isBlank()) return buildMixed();
+        if (input == null || input.isBlank()) return mixedRows();
         String trimmed = input.trim();
         String key = trimmed.toLowerCase(Locale.ROOT);
 
@@ -137,38 +175,49 @@ public class SuggestionEngine {
         List<Suggestion> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
 
+        int pickQuota = ModConfig.quota.pick;
         for (String n : SearchHistoryStore.get()
-            .pickedNames(trimmed, ModConfig.quota.pick)) {
-            add(out, seen, "pick:" + n, Suggestion.of(n, NeiBridge.escape(n), Source.PICK, NEIGuess.tr("badge.pick")));
+            .pickedNames(trimmed, scope == null ? pickQuota : Integer.MAX_VALUE)) {
+            if (out.size() >= pickQuota) break;
+            addEligible(
+                out,
+                seen,
+                "pick:" + n,
+                Suggestion.of(n, NeiBridge.escape(n), Source.PICK, NEIGuess.tr("badge.pick")));
         }
         ISuggestionSource recent = NEIGuessAPI.source(BuiltinSources.RECENT);
         if (recent != null) {
-            for (Suggestion s : safeMatch(recent, trimmed, 4)) add(out, seen, "hist:" + s.display(), s);
+            addSourceRows(out, seen, "hist", safeMatch(recent, trimmed, 4));
         }
 
-        List<String> matchedItems = ItemIndexes.suggestNames(trimmed, itemQuota, prefixOnly);
-        for (String n : matchedItems) {
-            add(out, seen, "item:" + n, Suggestion.of(n, NeiBridge.escape(n), Source.PLAIN, NEIGuess.tr("badge.item")));
-        }
+        String itemBadge = NEIGuess.tr("badge.item");
+        List<Suggestion> items = ItemIndexes.suggestNames(trimmed, itemQuota, prefixOnly, name -> {
+            Suggestion row = Suggestion.of(name, NeiBridge.escape(name), Source.PLAIN, itemBadge);
+            return accepts(row) ? row : null;
+        });
+        addSourceRows(out, seen, "item", items);
 
         addModMatches(out, seen, key, 3);
         addOreAliasMatches(out, seen, key, 2);
-        addDerivedOres(out, seen, key, matchedItems, 2);
+        List<String> oreSeeds = scope == null ? items.stream()
+            .map(Suggestion::display)
+            .toList() : ItemIndexes.suggestNames(trimmed, itemQuota, prefixOnly);
+        addDerivedOres(out, seen, key, oreSeeds, 2);
 
         for (ISuggestionSource s : NEIGuessAPI.sources()) {
             if (s == recent) continue;
             int quota = s.id()
                 .equals(BuiltinSources.QUEST) ? 2 : Math.max(1, quotaFor(s));
-            for (Suggestion sug : safeMatch(s, trimmed, quota)) add(out, seen, s.id() + ":" + sug.display(), sug);
+            addSourceRows(out, seen, s.id(), safeMatch(s, trimmed, quota));
         }
 
-        if (ModConfig.panel.correction && matchedItems.isEmpty()) {
+        if (scope == null && ModConfig.panel.correction && items.isEmpty()) {
             String fix = correction(trimmed);
             if (fix != null) {
                 out.add(0, Suggestion.of(fix, Lexicon.toQuery(fix), Source.PLAIN, NEIGuess.tr("badge.didYouMean")));
             }
         }
-        if (out.isEmpty()) return buildMixed();
+        if (scope == null && out.isEmpty()) return mixedRows();
         return finish(out);
     }
 
@@ -185,7 +234,7 @@ public class SuggestionEngine {
         return PinyinBridge.matches(alias, input, prefixOnly);
     }
 
-    private static void addModMatches(List<Suggestion> out, Set<String> seen, String key, int limit) {
+    private void addModMatches(List<Suggestion> out, Set<String> seen, String key, int limit) {
         Map<String, Lexicon.Alias> mods = Lexicon.mods();
         int added = 0;
         for (boolean prefix : new boolean[] { true, false }) {
@@ -193,14 +242,14 @@ public class SuggestionEngine {
             for (Map.Entry<String, Lexicon.Alias> e : mods.entrySet()) {
                 if (added >= limit) return;
                 Lexicon.Alias a = e.getValue();
-                if (!aliasMatch(e.getKey(), key, prefix) || !seen.add("mod:" + a.target())) continue;
-                out.add(Suggestion.of(a.display(), Lexicon.modQuery(a.target()), Source.MOD, "@" + a.target()));
-                added++;
+                if (!aliasMatch(e.getKey(), key, prefix)) continue;
+                Suggestion row = Suggestion.of(a.display(), Lexicon.modQuery(a.target()), Source.MOD, "@" + a.target());
+                if (addEligible(out, seen, "mod:" + a.target(), row)) added++;
             }
         }
     }
 
-    private static void addOreAliasMatches(List<Suggestion> out, Set<String> seen, String key, int limit) {
+    private void addOreAliasMatches(List<Suggestion> out, Set<String> seen, String key, int limit) {
         int added = 0;
         for (Map.Entry<String, Lexicon.Alias> e : Lexicon.ores()
             .entrySet()) {
@@ -208,15 +257,15 @@ public class SuggestionEngine {
             String alias = e.getKey();
             boolean hit = aliasMatch(alias, key, true) || key.length() >= 2 && aliasMatch(alias, key, false);
             Lexicon.Alias a = e.getValue();
-            if (hit && seen.add("ore:" + a.target())) {
-                out.add(Suggestion.of(a.display(), a.target(), Source.ORE, a.target()));
-                added++;
-            }
+            if (hit && addEligible(
+                out,
+                seen,
+                "ore:" + a.target(),
+                Suggestion.of(a.display(), a.target(), Source.ORE, a.target()))) added++;
         }
     }
 
-    private static void addDerivedOres(List<Suggestion> out, Set<String> seen, String key, List<String> items,
-        int limit) {
+    private void addDerivedOres(List<Suggestion> out, Set<String> seen, String key, List<String> items, int limit) {
         Map<String, Integer> hits = new LinkedHashMap<>();
         for (String n : items) {
             ItemStack stack = ItemIndexes.stackOfName(n);
@@ -239,15 +288,13 @@ public class SuggestionEngine {
         }
     }
 
-    private static boolean addOre(List<Suggestion> out, Set<String> seen, String ore) {
-        if (!seen.add("ore:$" + ore.toLowerCase(Locale.ROOT))) return false;
-        out.add(
-            Suggestion
-                .of(Lexicon.oreDisplayName(ore), NeiBridge.prefixed(NeiBridge.ORE_PREFIX, ore), Source.ORE, "$" + ore));
-        return true;
+    private boolean addOre(List<Suggestion> out, Set<String> seen, String ore) {
+        Suggestion row = Suggestion
+            .of(Lexicon.oreDisplayName(ore), NeiBridge.prefixed(NeiBridge.ORE_PREFIX, ore), Source.ORE, "$" + ore);
+        return addEligible(out, seen, "ore:$" + ore.toLowerCase(Locale.ROOT), row);
     }
 
-    private static List<Suggestion> modHints(String rest, int limit) {
+    private List<Suggestion> modHints(String rest, int limit) {
         List<Suggestion> out = new ArrayList<>();
         String r = rest.trim();
         Set<String> seenMods = new HashSet<>();
@@ -257,19 +304,22 @@ public class SuggestionEngine {
             Lexicon.Alias a = e.getValue();
             if (!r.isEmpty() && !aliasMatch(e.getKey(), r, true)
                 && !(r.length() >= 2 && aliasMatch(e.getKey(), r, false))) continue;
-            if (!seenMods.add(a.target())) continue;
             String display = r.isEmpty() ? Lexicon.modDisplay(a.target()) : a.display();
-            out.add(Suggestion.of(display, Lexicon.modQuery(a.target()), Source.MOD, "@" + a.target()));
+            addEligible(
+                out,
+                seenMods,
+                a.target(),
+                Suggestion.of(display, Lexicon.modQuery(a.target()), Source.MOD, "@" + a.target()));
         }
         if (out.isEmpty() && !r.isEmpty()) {
-            out.add(
-                Suggestion
-                    .of("@" + r, NeiBridge.prefixed(NeiBridge.MOD_PREFIX, r), Source.MOD, NEIGuess.tr("badge.direct")));
+            Suggestion row = Suggestion
+                .of("@" + r, NeiBridge.prefixed(NeiBridge.MOD_PREFIX, r), Source.MOD, NEIGuess.tr("badge.direct"));
+            if (accepts(row)) out.add(row);
         }
         return out;
     }
 
-    private static List<Suggestion> oreHints(String rest, int limit) {
+    private List<Suggestion> oreHints(String rest, int limit) {
         List<Suggestion> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         String r = rest.trim()
@@ -282,11 +332,12 @@ public class SuggestionEngine {
                 || a.target()
                     .toLowerCase(Locale.ROOT)
                     .contains(r);
-            if (hit && seen.add(
+            if (hit) addEligible(
+                out,
+                seen,
                 "ore:" + a.target()
-                    .toLowerCase(Locale.ROOT))) {
-                out.add(Suggestion.of(a.display(), a.target(), Source.ORE, a.target()));
-            }
+                    .toLowerCase(Locale.ROOT),
+                Suggestion.of(a.display(), a.target(), Source.ORE, a.target()));
         }
         if (!r.isEmpty()) {
             for (String ore : Lexicon.oreNames()) {
@@ -296,12 +347,12 @@ public class SuggestionEngine {
             }
         }
         if (out.isEmpty()) {
-            out.add(
-                Suggestion.of(
-                    "$" + rest.trim(),
-                    NeiBridge.prefixed(NeiBridge.ORE_PREFIX, rest.trim()),
-                    Source.ORE,
-                    NEIGuess.tr("badge.direct")));
+            Suggestion row = Suggestion.of(
+                "$" + rest.trim(),
+                NeiBridge.prefixed(NeiBridge.ORE_PREFIX, rest.trim()),
+                Source.ORE,
+                NEIGuess.tr("badge.direct"));
+            if (accepts(row)) out.add(row);
         }
         return out;
     }
@@ -323,8 +374,16 @@ public class SuggestionEngine {
         return best == null || bestD == 0 || bestD > 2 ? null : best;
     }
 
-    private static void add(List<Suggestion> out, Set<String> seen, String key, Suggestion s) {
-        if (s != null && seen.add(key)) out.add(s);
+    private static void addSourceRows(List<Suggestion> out, Set<String> seen, String source, List<Suggestion> rows) {
+        for (Suggestion row : rows) {
+            if (row != null && seen.add(source + ":" + row.display())) out.add(row);
+        }
+    }
+
+    private boolean addEligible(List<Suggestion> out, Set<String> seen, String key, Suggestion row) {
+        if (!accepts(row) || !seen.add(key)) return false;
+        out.add(row);
+        return true;
     }
 
     private static List<Suggestion> clean(List<Suggestion> in) {
@@ -340,7 +399,7 @@ public class SuggestionEngine {
         return out;
     }
 
-    private static List<Suggestion> finish(List<Suggestion> in) {
+    private List<Suggestion> finish(List<Suggestion> in) {
         List<Suggestion> fixed = clean(in);
         List<Suggestion> fav = favoriteRows(ModConfig.quota.favorite);
         if (fav.isEmpty()) return fixed;
@@ -358,11 +417,16 @@ public class SuggestionEngine {
         return all;
     }
 
-    private static List<Suggestion> favoriteRows(int limit) {
+    private List<Suggestion> favoriteRows(int limit) {
         List<Suggestion> out = new ArrayList<>();
-        for (String w : SearchHistoryStore.get()
-            .favorites(limit)) {
-            out.add(Suggestion.of(Lexicon.displayOf(w), Lexicon.toQuery(w), Source.FAVORITE, "★"));
+        if (limit <= 0) return out;
+        SearchHistoryStore store = SearchHistoryStore.get();
+        for (String w : store.favoriteSnapshot()) {
+            String display = Lexicon.displayOf(w);
+            if (store.isBanned(w) || store.isBanned(display)) continue;
+            Suggestion row = Suggestion.of(display, Lexicon.toQuery(w), Source.FAVORITE, "★");
+            if (accepts(row)) out.add(row);
+            if (out.size() == limit) break;
         }
         return out;
     }

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
@@ -261,25 +262,35 @@ public class ItemIndexes {
     }
 
     public static List<String> suggestNames(String input, int limit, boolean prefixOnly) {
-        List<String> out = new ArrayList<>();
+        return suggestNames(input, limit, prefixOnly, Function.identity());
+    }
+
+    /**
+     * Maps matching names in index order. A null result leaves room for the next eligible match.
+     */
+    public static <T> List<T> suggestNames(String input, int limit, boolean prefixOnly, Function<String, T> candidate) {
+        List<T> out = new ArrayList<>();
         NameIndex idx = names;
         if (input == null || input.isBlank() || limit <= 0 || idx.names().length == 0) return out;
         String key = input.trim()
             .toLowerCase(Locale.ROOT);
         int[] matches = matches(idx, key, prefixOnly);
         boolean pinyin = Match.isPinyinEnabled();
-        List<String> substrings = new ArrayList<>(limit);
+        List<T> substrings = new ArrayList<>(Math.min(limit, matches.length));
         for (int i : matches) {
             boolean prefix = prefixOnly || idx.lower()[i].startsWith(key)
                 || pinyin && !idx.ascii()[i] && PinyinBridge.begins(idx.lower()[i], key);
+            if (!prefix && substrings.size() >= limit) continue;
+            T row = candidate.apply(idx.names()[i]);
+            if (row == null) continue;
             if (prefix) {
-                out.add(idx.names()[i]);
+                out.add(row);
                 if (out.size() >= limit) break;
-            } else if (substrings.size() < limit) substrings.add(idx.names()[i]);
+            } else substrings.add(row);
         }
-        for (String name : substrings) {
+        for (T row : substrings) {
             if (out.size() >= limit) break;
-            out.add(name);
+            out.add(row);
         }
         return out;
     }

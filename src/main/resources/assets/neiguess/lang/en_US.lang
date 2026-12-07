@@ -110,6 +110,7 @@ neiguess.page.search=Search
 neiguess.panel.empty=No suggestions in this mode
 neiguess.filter.all=All
 neiguess.filter.item=Items
+neiguess.filter.external=Other mods
 neiguess.tooltip.query=Searches: %s
 
 neiguess.badge.pick=opened last time
@@ -117,14 +118,16 @@ neiguess.badge.item=item
 neiguess.badge.didYouMean=did you mean
 neiguess.badge.direct=search as is
 
-neiguess.help.1=Left click / Enter   search
-neiguess.help.2=Right click          favorite (pinned on top)
-neiguess.help.3=Shift + right click  forget this word
-neiguess.help.4=Wheel / Left Right   next page
-neiguess.help.5=PageUp / PageDown    next page
-neiguess.help.6=Tab                  accept grey completion
-neiguess.help.7=Ctrl + Tab           page / filter while typing
-neiguess.help.8=Up / Down            NEI search history
+neiguess.help.search=Left click / Enter   search
+neiguess.help.favorite=Right click          favorite (pinned on top)
+neiguess.help.forget=Shift + right click  forget this word
+neiguess.help.page.wheel=Wheel / Left Right   next page
+neiguess.help.page.keys=PageUp / PageDown    next page
+neiguess.help.complete.inline=Tab                  accept grey completion
+neiguess.help.filter=Ctrl + Tab           page / filter while typing
+neiguess.help.history=Up / Down            NEI search history
+neiguess.help.complete.currentPage=Tab                  complete using a result on this page
+neiguess.help.dismiss=Esc                  close the suggestion panel
 
 neiguess.chat.hint=Click: recipes, Ctrl: usages, Alt: copy
 neiguess.chat.copied=Copied %s
