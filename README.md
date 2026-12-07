@@ -145,10 +145,9 @@ Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，�
 
 在客户端的 `initGui()` 中，用 `NEIGuessAPI.bindSearchField(screen, id, field)` 绑定实际显示的
 `GuiScreen` 实例。控件聚焦时会自动显示面板。界面重建控件后可用同一个 ID 替换绑定。
-只有在同一个界面内移除控件时才需要调用 `unbindSearchField(screen, id)`。
+只有在同一个界面内移除控件时才需要调用 `unbindSearchField(screen, id)`。下面的示例绑定一个 `GuiTextField`。
 
 ```java
-// 在持有 searchBox（GuiTextField）的 GuiScreen 子类中绑定。
 NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
     @Override
     public String text() {

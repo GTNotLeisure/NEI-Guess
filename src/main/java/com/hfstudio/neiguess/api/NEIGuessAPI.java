@@ -25,15 +25,15 @@ public class NEIGuessAPI {
     private NEIGuessAPI() {}
 
     /**
-     * Bind a field to the actual screen instance, normally from initGui, on the Minecraft client thread.
-     * Binding the same ID again replaces the old field. The panel opens when the field gains focus.
+     * Bind to the displayed screen instance on the client thread, typically from {@code initGui}.
+     * Reusing an ID replaces its binding.
      */
     public static void bindSearchField(GuiScreen screen, String id, ISuggestionField field) {
         ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), Objects.requireNonNull(field, "field"));
     }
 
-    /** Remove a binding if a field is destroyed while its owning screen is still in use. */
+    /** Required only when a bound field is removed while its screen stays open. */
     public static void unbindSearchField(GuiScreen screen, String id) {
         ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), null);

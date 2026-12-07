@@ -3,14 +3,13 @@ package com.hfstudio.neiguess.api;
 import java.awt.Rectangle;
 
 /**
- * A client-side text field that can host the NEI Guess suggestion panel.
- * The owning screen remains responsible for editing, focus, and performing its search.
+ * The owning client screen handles editing, focus, and search updates.
  */
 public interface ISuggestionField {
 
     String text();
 
-    /** Replace the text and notify the owning UI through its normal change path. */
+    /** Notify the owning UI through its normal change path. */
     void setText(String text);
 
     boolean isFocused();

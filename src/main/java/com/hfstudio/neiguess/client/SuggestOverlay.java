@@ -545,7 +545,6 @@ public class SuggestOverlay
     }
 
     private boolean clickPanel(int mx, int my, int button) {
-        // The popup and its search field share keyboard focus.
         if (externalField == null) NeiBridge.setFocus(true);
         if (headerControlContains(mx, my, helpX - 2, Minecraft.getMinecraft().fontRenderer.getStringWidth("?") + 4))
             return true;
