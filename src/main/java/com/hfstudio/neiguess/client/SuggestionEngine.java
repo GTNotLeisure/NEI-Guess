@@ -99,19 +99,21 @@ public class SuggestionEngine {
     }
 
     public static List<Page> browsePages() {
+        return browsePages(rows());
+    }
+
+    static List<Page> browsePages(int rows) {
         List<Page> out = new ArrayList<>();
         if (!ModConfig.panel.enabled) return out;
-        List<Suggestion> mixed = buildMixed();
-        if (!mixed.isEmpty()) out.add(new Page(NEIGuess.tr("page.mixed"), mixed));
-        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT));
+        addChunks(out, NEIGuess.tr("page.mixed"), buildMixed(), rows);
+        addChunks(out, Source.FAVORITE.label(), favoriteRows(FULL_PAGE_LIMIT), rows);
         for (ISuggestionSource s : pageOrder()) {
-            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)));
+            addChunks(out, s.label(), clean(safeBrowse(s, FULL_PAGE_LIMIT)), rows);
         }
         return out;
     }
 
-    private static void addChunks(List<Page> out, String label, List<Suggestion> all) {
-        int rows = rows();
+    private static void addChunks(List<Page> out, String label, List<Suggestion> all, int rows) {
         if (all == null || all.isEmpty()) return;
         int total = Math.min(MAX_PAGES_PER_SOURCE, (all.size() + rows - 1) / rows);
         for (int i = 0; i < total; i++) {
@@ -121,6 +123,10 @@ public class SuggestionEngine {
     }
 
     public static List<Suggestion> filter(String input, int limit) {
+        return filter(input, limit, true);
+    }
+
+    static List<Suggestion> filter(String input, int limit, boolean allowCorrection) {
         if (!ModConfig.panel.enabled) return new ArrayList<>();
         if (input == null || input.isBlank()) return buildMixed();
         String trimmed = input.trim();
@@ -162,7 +168,7 @@ public class SuggestionEngine {
             for (Suggestion sug : safeMatch(s, trimmed, quota)) add(out, seen, s.id() + ":" + sug.display(), sug);
         }
 
-        if (ModConfig.panel.correction && matchedItems.isEmpty()) {
+        if (allowCorrection && ModConfig.panel.correction && matchedItems.isEmpty()) {
             String fix = correction(trimmed);
             if (fix != null) {
                 out.add(0, Suggestion.of(fix, Lexicon.toQuery(fix), Source.PLAIN, NEIGuess.tr("badge.didYouMean")));

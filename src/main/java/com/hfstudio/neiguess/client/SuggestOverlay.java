@@ -1,11 +1,13 @@
 package com.hfstudio.neiguess.client;
 
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -15,15 +17,18 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraftforge.client.event.GuiScreenEvent;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 import com.asdflj.nech.utils.Match;
 import com.hfstudio.neiguess.NEIGuess;
+import com.hfstudio.neiguess.api.ISuggestionField;
 import com.hfstudio.neiguess.api.Suggestion;
 import com.hfstudio.neiguess.client.input.OverlayKeyBindings;
 import com.hfstudio.neiguess.client.input.PointerCapture;
+import com.hfstudio.neiguess.client.input.SuggestionFieldAccess;
 import com.hfstudio.neiguess.client.overlay.SuggestionPanelTheme;
 import com.hfstudio.neiguess.client.search.ClientSearchAliases;
 import com.hfstudio.neiguess.config.ModConfig;
@@ -34,6 +39,8 @@ import codechicken.nei.guihook.IContainerDrawHandler;
 import codechicken.nei.guihook.IContainerInputHandler;
 import codechicken.nei.guihook.IContainerObjectHandler;
 import codechicken.nei.guihook.IContainerTooltipHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 public class SuggestOverlay
     implements IContainerDrawHandler, IContainerInputHandler, IContainerObjectHandler, IContainerTooltipHandler {
@@ -65,6 +72,9 @@ public class SuggestOverlay
     private final PointerCapture<GuiScreen> pointerCapture = new PointerCapture<>();
 
     private GuiScreen trackedGui;
+    private ISuggestionField externalField;
+    private Rectangle renderedFieldBounds;
+    private int externalRows;
     private long guiOpenedAt;
     private boolean wasFocused = false;
     private boolean activated = false;
@@ -73,8 +83,8 @@ public class SuggestOverlay
 
     private SuggestOverlay() {}
 
-    private static int rows() {
-        return ModConfig.panel.rowsPerPage;
+    private int rows() {
+        return externalField == null ? ModConfig.panel.rowsPerPage : externalRows;
     }
 
     private List<Suggestion> current() {
@@ -115,10 +125,10 @@ public class SuggestOverlay
         lastItemGeneration = itemGeneration;
         try {
             if (input.isBlank()) {
-                pages = SuggestionEngine.browsePages();
+                pages = SuggestionEngine.browsePages(rows());
                 searchItems = new ArrayList<>();
             } else {
-                searchItems = SuggestionEngine.filter(input, 64);
+                searchItems = SuggestionEngine.filter(input, 64, externalField == null);
                 pages = chunkSearch();
             }
         } catch (Throwable t) {
@@ -187,14 +197,49 @@ public class SuggestOverlay
         return font.trimStringToWidth(text, maxWidth - font.getStringWidth(ellipsis)) + ellipsis;
     }
 
+    void updateScreen() {
+        if (trackedGui != Minecraft.getMinecraft().currentScreen) track(null, null);
+    }
+
+    private void track(GuiScreen screen, ISuggestionField field) {
+        if (screen == trackedGui && field == externalField) return;
+        if (field != null || externalField != null) {
+            page = 0;
+            filter = null;
+        }
+        hide();
+        trackedGui = screen;
+        externalField = field;
+        renderedFieldBounds = null;
+        externalRows = 0;
+        guiOpenedAt = System.currentTimeMillis();
+        activated = false;
+        wasFocused = false;
+        clickedSearch = false;
+        focusText = "";
+    }
+
+    private static ISuggestionField focusedField(GuiScreen screen) {
+        return screen == Minecraft.getMinecraft().currentScreen && screen instanceof SuggestionFieldAccess access
+            ? access.neiguess$focusedField()
+            : null;
+    }
+
+    private static String fieldText(ISuggestionField field) {
+        return Objects.toString(field.text(), "");
+    }
+
+    private boolean isCurrentPanel(GuiScreen screen) {
+        if (!visible || screen != trackedGui || !ModConfig.panel.enabled) return false;
+        ISuggestionField field = focusedField(screen);
+        return field == externalField && (field == null
+            || lastInput.equals(fieldText(field)) && Objects.equals(renderedFieldBounds, field.bounds()));
+    }
+
     @Override
     public void onPreDraw(GuiContainer gui) {
-        if (gui != trackedGui) {
-            trackedGui = gui;
-            guiOpenedAt = System.currentTimeMillis();
-            activated = false;
-            wasFocused = false;
-        }
+        if (focusedField(gui) != null) return;
+        track(gui, null);
         boolean focused = NeiBridge.isSearchFocused();
         String text = NeiBridge.text();
         if (focused && !wasFocused) {
@@ -217,31 +262,81 @@ public class SuggestOverlay
 
     @Override
     public void postRenderObjects(GuiContainer gui, int mx, int my) {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (!ModConfig.panel.enabled || mc.thePlayer == null || !activated || !NeiBridge.isSearchFocused()) {
+        if (focusedField(gui) != null) return;
+        if (!NeiBridge.isSearchFocused()) {
             hide();
             return;
         }
-        String input = NeiBridge.text();
+        renderPanel(gui, mx, my, NeiBridge.text(), null);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onScreenDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
+        GuiScreen screen = event.gui;
+        ISuggestionField field = focusedField(screen);
+        if (field == null) {
+            if (externalField != null && screen == trackedGui) track(screen, null);
+            return;
+        }
+        if (screen == trackedGui && externalField == null && wasFocused) {
+            String previous = NeiBridge.text();
+            if (!previous.isBlank()) SearchHistoryStore.get()
+                .recordSearch(previous);
+        }
+        track(screen, field);
+        String input = fieldText(field);
+        if (!wasFocused || !input.equals(focusText)) activated = true;
+        wasFocused = true;
+        Rectangle bounds = field.bounds();
+        if (bounds == null || bounds.isEmpty()) {
+            hide();
+            return;
+        }
+        int above = bounds.y - 5;
+        int below = screen.height - bounds.y - bounds.height - 5;
+        int rowSpace = Math.max(above, below) - PAD - BOTTOM_PAD - HEADER_H;
+        if (rowSpace < LINE_H) {
+            hide();
+            return;
+        }
+        int fit = Math.min(ModConfig.panel.rowsPerPage, rowSpace / LINE_H);
+        if (fit != externalRows) {
+            externalRows = fit;
+            lastInput = NONE;
+        }
+        renderedFieldBounds = new Rectangle(bounds);
+        renderPanel(screen, event.mouseX, event.mouseY, input, renderedFieldBounds);
+    }
+
+    private void renderPanel(GuiScreen gui, int mx, int my, String input, Rectangle bounds) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!ModConfig.panel.enabled || !activated || bounds == null && mc.thePlayer == null) {
+            hide();
+            return;
+        }
         rebuild(input, false);
         FontRenderer font = mc.fontRenderer;
 
+        if (bounds != null) GL11
+            .glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
         GL11.glPushMatrix();
         GL11.glTranslatef(0, 0, 250);
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         try {
-            if (!completion.isEmpty()) drawGhost(font, input);
+            if (bounds == null && !completion.isEmpty()) drawGhost(font, input);
             List<Suggestion> vis = current();
             visible = true;
-            drawPanel(gui, font, vis, input, mx, my);
+            drawPanel(gui, font, vis, input, mx, my, bounds);
         } finally {
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glPopMatrix();
+            if (bounds != null) GL11.glPopAttrib();
+            else GL11.glEnable(GL11.GL_DEPTH_TEST);
         }
     }
 
-    private void drawPanel(GuiContainer gui, FontRenderer font, List<Suggestion> vis, String input, int mx, int my) {
+    private void drawPanel(GuiScreen gui, FontRenderer font, List<Suggestion> vis, String input, int mx, int my,
+        Rectangle bounds) {
         String head = "NEI Guess" + (pages.size() > 1 ? " " + (page + 1) + "/" + pages.size() : "");
         String chip = "[" + (input.isBlank() ? currentLabel() : filterName(filter)) + "]";
         int w = Math.max(
@@ -257,8 +352,14 @@ public class SuggestOverlay
         }
         int h = Math.max(1, vis.size()) * LINE_H + PAD + BOTTOM_PAD + HEADER_H;
 
-        GuiTextField inputBox = NeiBridge.innerBox();
-        if (inputBox != null) {
+        GuiTextField inputBox = bounds == null ? NeiBridge.innerBox() : null;
+        if (bounds != null) {
+            w = Math.min(Math.max(w, bounds.width), Math.max(1, gui.width - 4));
+            px = Math.max(2, Math.min(bounds.x, gui.width - w - 2));
+            int below = bounds.y + bounds.height + 3;
+            int above = bounds.y - h - 3;
+            py = below + h <= gui.height - 2 ? below : above;
+        } else if (inputBox != null) {
             w = Math.max(w, inputBox.width);
             px = inputBox.xPosition;
             py = inputBox.yPosition - h - 3;
@@ -327,9 +428,13 @@ public class SuggestOverlay
         if (helpHovered) drawHelp(gui, font, mx, my);
     }
 
-    private void drawHelp(GuiContainer gui, FontRenderer font, int mx, int my) {
+    private void drawHelp(GuiScreen gui, FontRenderer font, int mx, int my) {
         List<String> lines = new ArrayList<>();
-        for (int i = 1; i <= HELP_LINES; i++) lines.add(NEIGuess.tr("help." + i));
+        for (int i = 1; i <= HELP_LINES; i++) {
+            String key = "help." + i;
+            if (externalField != null && (i == 6 || i == 8)) key = "help.external." + i;
+            lines.add(NEIGuess.tr(key));
+        }
         int w = 0;
         for (String s : lines) w = Math.max(w, font.getStringWidth(s));
         w += PAD * 2 + 2;
@@ -376,6 +481,17 @@ public class SuggestOverlay
     }
 
     private void apply(Suggestion s) {
+        ISuggestionField field = externalField;
+        if (field != null) {
+            String value = field.suggestionText(s);
+            if (value == null) return;
+            field.setText(value);
+            page = 0;
+            filter = null;
+            hide();
+            if (ModConfig.panel.closeAfterApply) dismissExternal(field);
+            return;
+        }
         String q = SuggestionEngine.fixQuery(s.query());
         NeiBridge.setText(q);
         SearchHistoryStore.get()
@@ -392,34 +508,50 @@ public class SuggestOverlay
         }
     }
 
+    private void dismissExternal(ISuggestionField field) {
+        activated = false;
+        focusText = fieldText(field);
+        hide();
+    }
+
     public boolean handleMouseInput(GuiScreen screen, int mx, int my, int button, boolean pressed, int wheel) {
         if (!pressed && pointerCapture.release(button)) return true;
         boolean captured = pointerCapture.ownedBy(screen);
-        boolean overPanel = screen == trackedGui && visible && inside(mx, my);
+        boolean overPanel = isCurrentPanel(screen) && inside(mx, my);
         if (button >= 0 && pressed && (captured || overPanel)) {
             // Capture before an action changes the panel's visibility or bounds.
             pointerCapture.press(screen, button);
-            if (overPanel && screen instanceof GuiContainer container) mouseClicked(container, mx, my, button);
+            if (overPanel) clickPanel(mx, my, button);
             return true;
         }
         if (captured) return true;
-        if (overPanel && wheel != 0 && screen instanceof GuiContainer container) {
-            mouseScrolled(container, mx, my, wheel > 0 ? 1 : -1);
+        if (overPanel && wheel != 0) {
+            turnPage(wheel > 0 ? -1 : 1);
             return true;
+        }
+        if (button == 0 && pressed
+            && externalField != null
+            && screen == trackedGui
+            && focusedField(screen) == externalField) {
+            Rectangle bounds = externalField.bounds();
+            if (bounds != null && bounds.contains(mx, my)) activated = true;
         }
         return false;
     }
 
     @Override
     public boolean mouseClicked(GuiContainer gui, int mx, int my, int button) {
-        if (!visible || !inside(mx, my)) return false;
+        return externalField == null && isCurrentPanel(gui) && inside(mx, my) && clickPanel(mx, my, button);
+    }
+
+    private boolean clickPanel(int mx, int my, int button) {
         // The popup and its search field share keyboard focus.
-        NeiBridge.setFocus(true);
+        if (externalField == null) NeiBridge.setFocus(true);
         if (headerControlContains(mx, my, helpX - 2, Minecraft.getMinecraft().fontRenderer.getStringWidth("?") + 4))
             return true;
         if (headerControlContains(mx, my, chipX - 2, chipW + 4)) {
-            if (NeiBridge.text()
-                .isBlank()) turnPage(1);
+            String text = externalField == null ? NeiBridge.text() : fieldText(externalField);
+            if (text.isBlank()) turnPage(1);
             else cycleFilter();
             return true;
         }
@@ -439,7 +571,9 @@ public class SuggestOverlay
 
     @Override
     public void onMouseClicked(GuiContainer gui, int mx, int my, int button) {
+        if (focusedField(gui) != null) return;
         if (NeiBridge.searchContains(mx, my)) {
+            track(gui, null);
             activated = true;
             clickedSearch = true;
             return;
@@ -464,7 +598,7 @@ public class SuggestOverlay
 
     @Override
     public boolean mouseScrolled(GuiContainer gui, int mx, int my, int scrolled) {
-        if (!visible || !inside(mx, my) || pages.size() <= 1) return false;
+        if (externalField != null || !isCurrentPanel(gui) || !inside(mx, my) || pages.size() <= 1) return false;
         turnPage(scrolled > 0 ? -1 : 1);
         return true;
     }
@@ -479,31 +613,39 @@ public class SuggestOverlay
     public boolean keyTyped(GuiContainer gui, char keyChar, int key) {
         // IME commits have no physical key and must reach the native text field.
         if (key == Keyboard.KEY_NONE) return false;
-        if (!NeiBridge.isSearchFocused()) return false;
+        if (focusedField(gui) != null || !NeiBridge.isSearchFocused()) return false;
         String input = NeiBridge.text();
+        return handleKey(key, input, null, externalField == null && isCurrentPanel(gui));
+    }
+
+    public boolean handleExternalKey(GuiScreen screen, int key) {
+        if (key == Keyboard.KEY_NONE || externalField == null || !isCurrentPanel(screen)) return false;
+        return handleKey(key, lastInput, externalField, true);
+    }
+
+    private boolean handleKey(int key, String input, ISuggestionField field, boolean panelOpen) {
+        if (field != null && key == Keyboard.KEY_ESCAPE) {
+            dismissExternal(field);
+            return true;
+        }
         if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
             List<Suggestion> vis = current();
-            if (visible && hovered >= 0 && hovered < vis.size()) {
+            if (panelOpen && hovered >= 0 && hovered < vis.size()) {
                 apply(vis.get(hovered));
                 return true;
             }
-            if (!input.isBlank()) SearchHistoryStore.get()
+            if (field == null && !input.isBlank()) SearchHistoryStore.get()
                 .recordSearch(input);
             return false;
         }
-        if (!visible) return false;
+        if (!panelOpen) return false;
         if (key == Keyboard.KEY_TAB) {
             if (GuiScreen.isCtrlKeyDown()) {
                 if (input.isBlank()) turnPage(1);
                 else cycleFilter();
                 return true;
             }
-            if (!input.isBlank() && !completion.isEmpty()) {
-                NeiBridge.setText(completion);
-                focusText = completion;
-                return true;
-            }
-            return false;
+            return !input.isBlank() && !completion.isEmpty() && acceptCompletion(field);
         }
         int offset = OverlayKeyBindings.pagingOffset(key, ModConfig.panel.pagingKeys);
         if (offset != 0) {
@@ -516,9 +658,27 @@ public class SuggestOverlay
         return false;
     }
 
+    private boolean acceptCompletion(ISuggestionField field) {
+        if (field == null) {
+            NeiBridge.setText(completion);
+            focusText = completion;
+            return true;
+        }
+        for (Suggestion suggestion : current()) {
+            if (!suggestion.display()
+                .equals(completion)) continue;
+            String value = field.suggestionText(suggestion);
+            if (value == null) continue;
+            field.setText(value);
+            focusText = fieldText(field);
+            return true;
+        }
+        return false;
+    }
+
     @Override
     public void onKeyTyped(GuiContainer gui, char keyChar, int key) {
-        if (NeiBridge.isSearchFocused()) return;
+        if (focusedField(gui) != null || NeiBridge.isSearchFocused()) return;
         try {
             if (key != NEIClientConfig.getKeyBinding("gui.recipe") && key != NEIClientConfig.getKeyBinding("gui.usage"))
                 return;
@@ -529,7 +689,7 @@ public class SuggestOverlay
 
     @Override
     public List<String> handleTooltip(GuiContainer gui, int mx, int my, List<String> currenttip) {
-        if (!visible || !inside(mx, my)) return currenttip;
+        if (!shouldHideTooltipAt(mx, my)) return currenttip;
         List<String> out = new ArrayList<>();
         int idx = helpHovered ? -1 : rowAt(mx, my);
         if (idx >= 0) {
@@ -573,12 +733,12 @@ public class SuggestOverlay
     }
 
     boolean shouldHideTooltipAt(int mousex, int mousey) {
-        return visible && inside(mousex, mousey);
+        return isCurrentPanel(Minecraft.getMinecraft().currentScreen) && inside(mousex, mousey);
     }
 
     @Override
     public Map<String, String> handleHotkeys(GuiContainer gui, int mx, int my, Map<String, String> hotkeys) {
-        return visible && inside(mx, my) ? new HashMap<>() : hotkeys;
+        return shouldHideTooltipAt(mx, my) ? new HashMap<>() : hotkeys;
     }
 
     @Override

@@ -125,6 +125,8 @@ neiguess.help.5=PageUp / PageDown    next page
 neiguess.help.6=Tab                  accept grey completion
 neiguess.help.7=Ctrl + Tab           page / filter while typing
 neiguess.help.8=Up / Down            NEI search history
+neiguess.help.external.6=Tab                  complete using a result on this page
+neiguess.help.external.8=Esc                  close the suggestion panel
 
 neiguess.chat.hint=Click: recipes, Ctrl: usages, Alt: copy
 neiguess.chat.copied=Copied %s

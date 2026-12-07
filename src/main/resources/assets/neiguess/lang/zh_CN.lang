@@ -125,6 +125,8 @@ neiguess.help.5=PageUp/PageDown  换页
 neiguess.help.6=Tab              接受灰字补全
 neiguess.help.7=Ctrl+Tab         换页（输入时=切换筛选）
 neiguess.help.8=↑ / ↓            NEI 自带的搜索历史
+neiguess.help.external.6=Tab              应用当前页的补全候选
+neiguess.help.external.8=Esc              收起候选面板
 
 neiguess.chat.hint=点击：合成表  Ctrl：用途表  Alt：复制
 neiguess.chat.copied=已复制 %s

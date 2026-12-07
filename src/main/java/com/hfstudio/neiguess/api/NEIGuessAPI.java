@@ -6,9 +6,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import net.minecraft.client.gui.GuiScreen;
+
 import com.hfstudio.neiguess.NEIGuess;
+import com.hfstudio.neiguess.client.input.SuggestionFieldAccess;
 
 public class NEIGuessAPI {
 
@@ -19,6 +23,21 @@ public class NEIGuessAPI {
     private static volatile int revision = 0;
 
     private NEIGuessAPI() {}
+
+    /**
+     * Bind a field to the actual screen instance, normally from initGui, on the Minecraft client thread.
+     * Binding the same ID again replaces the old field. The panel opens when the field gains focus.
+     */
+    public static void bindSearchField(GuiScreen screen, String id, ISuggestionField field) {
+        ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
+            .neiguess$bindField(Objects.requireNonNull(id, "id"), Objects.requireNonNull(field, "field"));
+    }
+
+    /** Remove a binding if a field is destroyed while its owning screen is still in use. */
+    public static void unbindSearchField(GuiScreen screen, String id) {
+        ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
+            .neiguess$bindField(Objects.requireNonNull(id, "id"), null);
+    }
 
     public static void registerSource(ISuggestionSource source) {
         if (source == null || source.id() == null) return;

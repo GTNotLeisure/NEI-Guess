@@ -37,6 +37,7 @@ public class ClientEvents {
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        SuggestOverlay.INSTANCE.updateScreen();
         ClientSearchAliases.INSTANCE.tick();
         if (disconnected) {
             disconnected = false;
