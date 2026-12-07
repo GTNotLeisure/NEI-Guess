@@ -12,7 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.gui.GuiScreen;
 
 import com.hfstudio.neiguess.NEIGuess;
-import com.hfstudio.neiguess.client.input.SuggestionFieldAccess;
+import com.hfstudio.neiguess.client.input.ISuggestionFieldAccess;
 
 public class NEIGuessAPI {
 
@@ -29,13 +29,13 @@ public class NEIGuessAPI {
      * Reusing an ID replaces its binding.
      */
     public static void bindSearchField(GuiScreen screen, String id, ISuggestionField field) {
-        ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
+        ((ISuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), Objects.requireNonNull(field, "field"));
     }
 
     /** Required only when a bound field is removed while its screen stays open. */
     public static void unbindSearchField(GuiScreen screen, String id) {
-        ((SuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
+        ((ISuggestionFieldAccess) Objects.requireNonNull(screen, "screen"))
             .neiguess$bindField(Objects.requireNonNull(id, "id"), null);
     }
 

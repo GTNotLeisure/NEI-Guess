@@ -15,12 +15,12 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import com.hfstudio.neiguess.api.ISuggestionField;
 import com.hfstudio.neiguess.client.SuggestOverlay;
-import com.hfstudio.neiguess.client.input.SuggestionFieldAccess;
+import com.hfstudio.neiguess.client.input.ISuggestionFieldAccess;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 @Mixin(GuiScreen.class)
-public abstract class MixinGuiScreenInput implements SuggestionFieldAccess {
+public abstract class MixinGuiScreenInput implements ISuggestionFieldAccess {
 
     @Unique
     private Map<String, ISuggestionField> neiguess$fields;

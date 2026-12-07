@@ -27,9 +27,9 @@ import com.asdflj.nech.utils.Match;
 import com.hfstudio.neiguess.NEIGuess;
 import com.hfstudio.neiguess.api.ISuggestionField;
 import com.hfstudio.neiguess.api.Suggestion;
+import com.hfstudio.neiguess.client.input.ISuggestionFieldAccess;
 import com.hfstudio.neiguess.client.input.OverlayKeyBindings;
 import com.hfstudio.neiguess.client.input.PointerCapture;
-import com.hfstudio.neiguess.client.input.SuggestionFieldAccess;
 import com.hfstudio.neiguess.client.overlay.SuggestionPanelTheme;
 import com.hfstudio.neiguess.client.search.ClientSearchAliases;
 import com.hfstudio.neiguess.config.ModConfig;
@@ -52,7 +52,6 @@ public class SuggestOverlay
     private static final int PAD = 3;
     private static final int BOTTOM_PAD = 1;
     private static final int HEADER_H = 10;
-    private static final int HELP_LINES = 8;
     private static final long AUTO_FOCUS_WINDOW_MS = 400L;
     private static final String NONE = "\u0000";
 
@@ -242,7 +241,7 @@ public class SuggestOverlay
     }
 
     private static ISuggestionField focusedField(GuiScreen screen) {
-        if (screen != Minecraft.getMinecraft().currentScreen || !(screen instanceof SuggestionFieldAccess access)) {
+        if (screen != Minecraft.getMinecraft().currentScreen || !(screen instanceof ISuggestionFieldAccess access)) {
             return null;
         }
         ISuggestionField field = access.neiguess$focusedField();
@@ -454,12 +453,15 @@ public class SuggestOverlay
     }
 
     private void drawHelp(GuiScreen gui, FontRenderer font, int mx, int my) {
-        List<String> lines = new ArrayList<>();
-        for (int i = 1; i <= HELP_LINES; i++) {
-            String key = "help." + i;
-            if (externalField != null && (i == 6 || i == 8)) key = "help.external." + i;
-            lines.add(NEIGuess.tr(key));
-        }
+        List<String> lines = List.of(
+            NEIGuess.tr("help.search"),
+            NEIGuess.tr("help.favorite"),
+            NEIGuess.tr("help.forget"),
+            NEIGuess.tr("help.page.wheel"),
+            NEIGuess.tr("help.page.keys"),
+            NEIGuess.tr(externalField == null ? "help.complete.inline" : "help.complete.currentPage"),
+            NEIGuess.tr("help.filter"),
+            NEIGuess.tr(externalField == null ? "help.history" : "help.dismiss"));
         int w = 0;
         for (String s : lines) w = Math.max(w, font.getStringWidth(s));
         w += PAD * 2 + 2;

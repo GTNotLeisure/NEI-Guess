@@ -141,22 +141,24 @@ Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，�
 
 内置的收藏、历史、任务等来源也使用同一套 API 实现。
 
-#### 给其他搜索框显示候选面板
+#### 让自己的搜索框显示候选词
 
-在客户端的 `initGui()` 中，用 `NEIGuessAPI.bindSearchField(screen, id, field)` 绑定实际显示的
-`GuiScreen` 实例。控件聚焦时会自动显示面板。界面重建控件后可用同一个 ID 替换绑定。
-只有在同一个界面内移除控件时才需要调用 `unbindSearchField(screen, id)`。下面的示例绑定一个 `GuiTextField`。
+接入后，玩家点进搜索框就会看到 NEI Guess 的候选面板。输入拼音也能找物品。选中一项会把搜索词填回当前搜索框，再由你的界面刷新结果。Tab 可以补全当前页的候选，Esc 可以收起面板。
+
+在客户端界面的 `initGui()` 中，创建搜索框后调用 `bindSearchField`。同一界面有多个搜索框时，每个框用不同的 ID。重新创建控件时沿用原来的 ID。
+
+下面的例子使用已有的 `GuiTextField`。从 `com.hfstudio.neiguess.api` 导入 `NEIGuessAPI` 和 `ISuggestionField`，并从 `java.awt` 导入 `Rectangle`。把 `refreshSearch()` 换成界面平时更新结果的方法。如果控件设置文字时就会刷新结果，可以省略这一步。
 
 ```java
-NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
+NEIGuessAPI.bindSearchField(this, "examplemod.item_search", new ISuggestionField() {
     @Override
     public String text() {
         return searchBox.getText();
     }
 
     @Override
-    public void setText(String value) {
-        searchBox.setText(value);
+    public void setText(String text) {
+        searchBox.setText(text);
         searchBox.setCursorPositionEnd();
         refreshSearch();
     }
@@ -168,25 +170,15 @@ NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
 
     @Override
     public Rectangle bounds() {
-        return searchBox.getVisible()
-            ? new Rectangle(searchBox.xPosition, searchBox.yPosition, searchBox.width, searchBox.height)
-            : null;
+        if (!searchBox.getVisible()) return null;
+        return new Rectangle(searchBox.xPosition, searchBox.yPosition, searchBox.width, searchBox.height);
     }
 });
 ```
 
-`ISuggestionField` 和 `NEIGuessAPI` 位于 `com.hfstudio.neiguess.api`，`Rectangle` 来自
-`java.awt`。例子中的 `refreshSearch()` 代表宿主自己的刷新方法。如果控件已经在
-`setText` 时触发搜索，可以省略这一步。
+如果输入框画在缩放或移动过的面板里，`bounds()` 要返回它在整个界面中的位置和大小。搜索框暂时不可用时返回 `null`。如果在界面还开着时移除了搜索框，用绑定时的 ID 调用 `unbindSearchField`。
 
-`bounds()` 应返回控件在 GUI 缩放坐标中的最终位置。嵌套界面要先把控件的位置转换到外层屏幕。
-隐藏、禁用或被遮挡时返回 `null`。候选来自 NEI Guess 已有的物品索引和候选来源。选中一项时，
-默认将候选的 NEI 搜索词写回。宿主使用其他搜索语法时，可覆盖 `suggestionText(Suggestion)`
-转换候选内容。`Esc` 可收起面板，`Tab` 在当前页有文字补全时才会被接管。
-
-可覆盖 `acceptsSuggestion(Suggestion)`，从 NEI Guess 已生成的候选中筛掉与当前界面无关的条目。
-若筛选依据会在搜索词不变时变化，可更新 `suggestionRevision()` 的返回值，让面板重新构建。
-
+默认使用 NEI Guess 的候选和搜索词。可以覆盖 `acceptsSuggestion` 来筛选候选，或者覆盖 `suggestionText` 来改写填入的文字。筛选条件变了而输入没变时，让 `suggestionRevision()` 返回一个新值，面板就会刷新。
 
 ## 与 JEI Guess 相比
 
