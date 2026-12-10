@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
@@ -17,6 +20,8 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.oredict.OreDictionary;
 
 import com.asdflj.nech.utils.Match;
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.hfstudio.neiguess.NEIGuess;
 import com.hfstudio.neiguess.api.NEIGuessAPI;
 import com.hfstudio.neiguess.client.ItemIndexes;
@@ -28,6 +33,7 @@ import codechicken.nei.NEIClientConfig;
 import codechicken.nei.SearchField;
 import codechicken.nei.search.ModNameFilter;
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.LoaderState;
 import cpw.mods.fml.common.ModContainer;
 import me.towdium.pinin.searchers.Searcher.Logic;
 import me.towdium.pinin.searchers.TreeSearcher;
@@ -37,11 +43,18 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
     public static final ClientSearchAliases INSTANCE = new ClientSearchAliases();
     private final ThreadLocal<LocalPlan> plans = new ThreadLocal<>();
     private volatile PlanCache sharedPlans;
-    private volatile Snapshot snapshot = new Snapshot(Map.of(), null, Map.of(), List.of(), Map.of());
-    private int apiRevision = -1;
-    private int itemGeneration = -1;
-    private long lexiconRevision = -1;
-    private int patternMode = -1;
+    private volatile Snapshot snapshot = new Snapshot(
+        Map.of(),
+        null,
+        Map.of(),
+        List.of(),
+        Map.of(),
+        new String[0],
+        Map.of());
+    private Version publishedVersion;
+    private Version pendingVersion;
+    private CompletableFuture<Snapshot> pending;
+    private long retryAt;
     private long phoneticRevision = -1;
     private boolean initialized;
     private volatile long snapshotRevision;
@@ -56,8 +69,20 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         Match.addMatcher(this);
         if (Minecraft.getMinecraft()
             .getResourceManager() instanceof IReloadableResourceManager manager) {
-            manager.registerReloadListener(resources -> Lexicon.invalidate());
+            manager.registerReloadListener(resources -> {
+                Minecraft client = Minecraft.getMinecraft();
+                if (client.func_152345_ab()) resourcesReloaded();
+                else client.func_152344_a(this::resourcesReloaded);
+            });
         }
+    }
+
+    private void resourcesReloaded() {
+        Lexicon.invalidate();
+        if (pending == null && publishedVersion == null
+            && Loader.instance()
+                .isInState(LoaderState.AVAILABLE))
+            startBuild(Version.current());
     }
 
     public void tick() {
@@ -72,23 +97,30 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
             orePrefix = currentOrePrefix;
             phoneticRevision = currentPhoneticRevision;
         }
-        int currentApiRevision = NEIGuessAPI.revision();
-        int currentItemGeneration = ItemIndexes.generation();
-        long currentLexiconRevision = Lexicon.revision();
-        int currentPatternMode = NEIClientConfig.getIntSetting("inventory.search.patternMode");
-        boolean aliasesChanged = apiRevision != currentApiRevision || itemGeneration != currentItemGeneration
-            || lexiconRevision != currentLexiconRevision
-            || patternMode != currentPatternMode;
-        if (!queryChanged && !aliasesChanged) return;
-        if (aliasesChanged) {
-            boolean namesChanged = itemGeneration != currentItemGeneration || lexiconRevision != currentLexiconRevision;
-            snapshot = buildSnapshot(namesChanged ? buildNames() : snapshot.names);
+        Version current = Version.current();
+        boolean published = false;
+        if (pending != null && pending.isDone()) {
+            try {
+                if (current.equals(pendingVersion)) {
+                    snapshot = pending.join();
+                    publishedVersion = current;
+                    published = true;
+                    NEIGuess.LOG.info(
+                        "Published {} shared search aliases for {} item names",
+                        snapshot.rules.size(),
+                        snapshot.names.size());
+                }
+            } catch (CompletionException failure) {
+                NEIGuess.LOG.error("Could not build search aliases", failure.getCause());
+                retryAt = System.nanoTime() + 2_000_000_000L;
+            } finally {
+                pending = null;
+            }
         }
+        if (pending == null && !current.equals(publishedVersion)
+            && (!current.equals(pendingVersion) || System.nanoTime() - retryAt >= 0)) startBuild(current);
+        if (!queryChanged && !published) return;
         snapshotRevision++;
-        apiRevision = currentApiRevision;
-        itemGeneration = currentItemGeneration;
-        lexiconRevision = currentLexiconRevision;
-        patternMode = currentPatternMode;
         SearchField.searchParser.clearCache();
         ItemList.updateFilter.restart();
     }
@@ -106,7 +138,7 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         Metadata metadata = plan.snapshot.names.get(normalized);
         if (metadata != null && plan.matches(metadata)) return true;
         if (plan.modNames.contains(normalized)) return true;
-        return plan.oreMatcher.matches(text) || plan.aliases.contains(normalized);
+        return plan.matchesOreText(text) || plan.aliases.contains(normalized);
     }
 
     public boolean matchesItem(ItemStack stack, String query) {
@@ -116,9 +148,8 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         if (!plan.modNames.isEmpty() && plan.modNames.contains(normalize(NativeModAccess.name(stack)))) return true;
         if (!plan.oreMatcher.isEmpty()) {
             for (int id : OreDictionary.getOreIDs(stack)) {
-                if (plan.oreIds.contains(id)
-                    || id >= plan.snapshot.oreIds.size() && plan.oreMatcher.matches(OreDictionary.getOreName(id)))
-                    return true;
+                if (id >= plan.snapshot.oreNames.length ? plan.oreMatcher.matches(OreDictionary.getOreName(id))
+                    : plan.matchesOreId(id)) return true;
             }
         }
         return false;
@@ -147,14 +178,15 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         }
         LocalPlan local = plans.get();
         if (local != null && local.owner == cache && local.query.equals(query)) return local.plan;
-        QueryPlan plan;
+        Supplier<QueryPlan> entry;
         synchronized (cache.entries) {
-            plan = cache.entries.get(query);
-            if (plan == null) {
-                plan = compile(cache.snapshot, normalize(query), cache.modPrefix, cache.orePrefix);
-                cache.entries.put(query, plan);
+            entry = cache.entries.get(query);
+            if (entry == null) {
+                entry = Suppliers.memoize(() -> compile(current, normalize(query), currentModPrefix, currentOrePrefix));
+                cache.entries.put(query, entry);
             }
         }
+        QueryPlan plan = entry.get();
         plans.set(new LocalPlan(cache, query, plan));
         return plan;
     }
@@ -172,7 +204,9 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         Set<String> aliases = new HashSet<>();
         if (!term.isEmpty()) {
             List<AliasRule> candidates;
-            if (Match.isPinyinEnabled()) {
+            if (term.length() == 1) {
+                candidates = snapshot.singleCharacters.getOrDefault(term, List.of());
+            } else if (Match.isPinyinEnabled()) {
                 synchronized (Match.context) {
                     candidates = snapshot.index == null ? List.of() : snapshot.index.search(term);
                 }
@@ -180,35 +214,28 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
                 candidates = new ArrayList<>();
                 for (AliasRule rule : snapshot.rules) if (rule.alias.contains(term)) candidates.add(rule);
             }
+            Set<String> targets = new HashSet<>();
             for (AliasRule rule : candidates) {
                 if (modOnly && rule.ore || oreOnly && !rule.ore) continue;
-                if (!rule.alias.equals(term) && term.length() < 2) continue;
+                String key = (rule.ore ? "$" : "@") + rule.target;
+                if (!targets.add(key)) continue;
                 if (rule.ore) ores.add(rule.pattern);
                 else modNames.add(rule.target);
-                aliases.addAll(snapshot.aliases.getOrDefault((rule.ore ? "$" : "@") + rule.target, List.of()));
+                aliases.addAll(snapshot.aliases.getOrDefault(key, List.of()));
             }
         }
         AliasPatternMatcher oreMatcher = AliasPatternMatcher.of(ores);
-        Set<String> oreNames = new HashSet<>();
-        Set<Integer> oreIds = new HashSet<>();
-        if (!oreMatcher.isEmpty()) {
-            snapshot.oreIds.forEach((name, id) -> {
-                if (oreMatcher.matches(name)) {
-                    oreNames.add(name);
-                    oreIds.add(id);
-                }
-            });
-        }
         return new QueryPlan(
             snapshot,
             Set.copyOf(modNames),
-            Set.copyOf(oreNames),
-            Set.copyOf(oreIds),
             oreMatcher,
+            new AtomicIntegerArray(oreMatcher.isEmpty() ? 0 : snapshot.oreNames.length),
             LiteralSearchIndex.of(aliases, false));
     }
 
-    private static Snapshot buildSnapshot(Map<String, Metadata> names) {
+    private void startBuild(Version version) {
+        Map<String, Metadata> names = publishedVersion == null || version.items != publishedVersion.items
+            || version.lexicon != publishedVersion.lexicon ? buildNames() : snapshot.names;
         Map<String, String> modNames = new HashMap<>();
         for (ModContainer mod : Loader.instance()
             .getActiveModList()) {
@@ -226,30 +253,65 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
                 if (!id.equals(name)) rules.add(new AliasRule(word, id, false, null));
             }
         }
-        Set<String> oreRules = new HashSet<>();
-        for (Lexicon.Alias alias : Lexicon.ores()
-            .values()) {
-            addOreRule(rules, oreRules, alias.display(), alias.target());
-        }
+        List<Lexicon.Alias> ores = new ArrayList<>(
+            Lexicon.ores()
+                .values());
         for (String ore : Lexicon.oreNames()) {
-            addOreRule(rules, oreRules, ore, "$" + ore);
-            addOreRule(rules, oreRules, Lexicon.oreDisplayName(ore), "$" + ore);
+            String target = "$" + ore;
+            ores.add(new Lexicon.Alias(ore, target));
+            String display = Lexicon.oreDisplayName(ore);
+            if (!ore.equals(display)) ores.add(new Lexicon.Alias(display, target));
         }
-        NEIGuess.LOG.info("Published {} shared search aliases for {} item names", rules.size(), names.size());
+        String[] oreNames = OreDictionary.getOreNames();
+        pendingVersion = version;
+        // The worker owns these collections. Registry and item callbacks stay on the client thread.
+        pending = CompletableFuture.supplyAsync(() -> buildSnapshot(names, rules, ores, oreNames, version.mode));
+    }
+
+    private static Snapshot buildSnapshot(Map<String, Metadata> names, List<AliasRule> rules, List<Lexicon.Alias> ores,
+        String[] oreNames, int mode) {
+        Set<String> seen = new HashSet<>();
+        Map<String, Pattern> patterns = new HashMap<>();
+        for (Lexicon.Alias ore : ores) {
+            String alias = ore.display();
+            String target = ore.target();
+            if (alias == null || alias.isBlank() || !seen.add(alias + '\n' + target)) continue;
+            String body = target.startsWith("$") ? target.substring(1) : target;
+            Pattern pattern = patterns.computeIfAbsent(body, text -> SearchField.getPattern(text, mode));
+            if (pattern != null) rules.add(new AliasRule(normalize(alias), body, true, pattern));
+        }
         Map<String, Set<String>> grouped = new HashMap<>();
+        Map<String, List<AliasRule>> singleCharacters = new HashMap<>();
         for (AliasRule rule : rules) {
             grouped.computeIfAbsent((rule.ore ? "$" : "@") + rule.target, ignored -> new HashSet<>())
                 .add(rule.alias);
+            if (rule.alias.length() == 1) singleCharacters.computeIfAbsent(rule.alias, ignored -> new ArrayList<>())
+                .add(rule);
         }
+        singleCharacters.replaceAll((word, entries) -> List.copyOf(entries));
         Map<String, List<String>> aliases = new HashMap<>();
         grouped.forEach((target, words) -> aliases.put(target, List.copyOf(words)));
         TreeSearcher<AliasRule> index = Match.searcher(Logic.CONTAIN);
-        synchronized (Match.context) {
-            for (AliasRule rule : rules) index.put(rule.alias, rule);
+        for (int start = 0; start < rules.size(); start += 64) {
+            int end = Math.min(start + 64, rules.size());
+            synchronized (Match.context) {
+                for (int i = start; i < end; i++) {
+                    AliasRule rule = rules.get(i);
+                    index.put(rule.alias, rule);
+                }
+            }
         }
-        Map<String, Integer> oreIds = new HashMap<>();
-        for (String name : OreDictionary.getOreNames()) oreIds.put(name, OreDictionary.getOreID(name));
-        return new Snapshot(names, index, Map.copyOf(aliases), List.copyOf(rules), Map.copyOf(oreIds));
+        // Forge returns a copy of its ID-to-name table in ID order.
+        Map<String, Integer> oreIds = new HashMap<>(oreNames.length);
+        for (int id = 0; id < oreNames.length; id++) oreIds.put(oreNames[id], id);
+        return new Snapshot(
+            names,
+            index,
+            Map.copyOf(aliases),
+            List.copyOf(rules),
+            Map.copyOf(oreIds),
+            oreNames,
+            Map.copyOf(singleCharacters));
     }
 
     private static Map<String, Metadata> buildNames() {
@@ -269,18 +331,22 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         return Map.copyOf(immutableNames);
     }
 
-    private static void addOreRule(List<AliasRule> rules, Set<String> seen, String alias, String target) {
-        if (alias == null || alias.isBlank() || !seen.add(alias + '\n' + target)) return;
-        String body = target.startsWith("$") ? target.substring(1) : target;
-        Pattern pattern = SearchField.getPattern(body);
-        if (pattern != null) rules.add(new AliasRule(normalize(alias), body, true, pattern));
+    private record Version(int api, int items, long lexicon, int mode) {
+
+        private static Version current() {
+            return new Version(
+                NEIGuessAPI.revision(),
+                ItemIndexes.generation(),
+                Lexicon.revision(),
+                NEIClientConfig.getIntSetting("inventory.search.patternMode"));
+        }
     }
 
     private static String normalize(String text) {
-        String plain = EnumChatFormatting.getTextWithoutFormattingCodes(text);
-        return plain == null ? ""
-            : plain.trim()
-                .toLowerCase(Locale.ROOT);
+        if (text == null) return "";
+        String plain = text.indexOf('§') < 0 ? text : EnumChatFormatting.getTextWithoutFormattingCodes(text);
+        return plain.trim()
+            .toLowerCase(Locale.ROOT);
     }
 
     private record AliasRule(String alias, String target, boolean ore, Pattern pattern) {}
@@ -288,23 +354,45 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
     private record Metadata(Set<String> modNames, Set<String> ores) {}
 
     private record Snapshot(Map<String, Metadata> names, TreeSearcher<AliasRule> index,
-        Map<String, List<String>> aliases, List<AliasRule> rules, Map<String, Integer> oreIds) {}
+        Map<String, List<String>> aliases, List<AliasRule> rules, Map<String, Integer> oreIds, String[] oreNames,
+        Map<String, List<AliasRule>> singleCharacters) {}
 
     private record PlanCache(Snapshot snapshot, long revision, char modPrefix, char orePrefix,
-        LRUCache<String, QueryPlan> entries) {}
+        LRUCache<String, Supplier<QueryPlan>> entries) {}
 
     private record LocalPlan(PlanCache owner, String query, QueryPlan plan) {}
 
-    private record QueryPlan(Snapshot snapshot, Set<String> modNames, Set<String> oreNames, Set<Integer> oreIds,
-        AliasPatternMatcher oreMatcher, LiteralSearchIndex aliases) {
+    private record QueryPlan(Snapshot snapshot, Set<String> modNames, AliasPatternMatcher oreMatcher,
+        AtomicIntegerArray oreMatches, LiteralSearchIndex aliases) {
 
         private boolean isEmpty() {
             return modNames.isEmpty() && oreMatcher.isEmpty();
         }
 
+        private boolean matchesOreId(int id) {
+            if (id < 0 || id >= oreMatches.length()) return false;
+            int cached = oreMatches.get(id);
+            if (cached == 0) {
+                cached = oreMatcher.matches(snapshot.oreNames[id]) ? 1 : -1;
+                oreMatches.set(id, cached);
+            }
+            return cached > 0;
+        }
+
+        private boolean matchesOreText(String text) {
+            if (oreMatcher.isEmpty()) return false;
+            Integer id = snapshot.oreIds.get(text);
+            return id != null ? matchesOreId(id) : oreMatcher.matches(text);
+        }
+
         private boolean matches(Metadata metadata) {
             for (String name : metadata.modNames) if (modNames.contains(name)) return true;
-            for (String name : metadata.ores) if (oreNames.contains(name)) return true;
+            if (!oreMatcher.isEmpty()) {
+                for (String name : metadata.ores) {
+                    Integer id = snapshot.oreIds.get(name);
+                    if (id != null && matchesOreId(id)) return true;
+                }
+            }
             return false;
         }
     }
