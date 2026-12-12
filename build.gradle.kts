@@ -25,7 +25,7 @@ tasks.withType<Test>().configureEach {
 tasks.named<ShadowJar>("shadowJar") {
     mergeServiceFiles()
     minimize {
-        exclude(dependency("dev.ghostflyby:PinIn:.*"))
+        exclude(dependency("com.github.vfyjxf.PhonIn:phonin-.*:.*"))
         exclude(dependency("org.luaj:luaj-jse:.*"))
     }
 }

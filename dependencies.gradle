@@ -9,8 +9,10 @@ dependencies {
 
     compileOnlyApi("com.github.GTNewHorizons:GuideNH:1.3.58:dev") { transitive = false }
 
-    shadowImplementation("dev.ghostflyby:PinIn:1.7.2") {
-        exclude group: "it.unimi.dsi", module: "fastutil"
+    ["core", "mandarin", "zhuyin"].each { module ->
+        shadowImplementation("com.github.vfyjxf.PhonIn:phonin-${module}:0.2.1") {
+            transitive = false
+        }
     }
     shadowImplementation("org.luaj:luaj-jse:3.0.1")
 

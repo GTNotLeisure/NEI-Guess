@@ -3,6 +3,7 @@ package com.asdflj.nech.integration.nei;
 public interface ButtonConstants {
 
     String PINYIN = "nech.pinyin";
+    String INITIALS_FIRST = "nech.initials_first";
     String COMMA = "nech.ignore_comma";
     String PARENTHESES = "nech.parentheses";
     String VOLTAGE = "nech.contain_with_voltage";

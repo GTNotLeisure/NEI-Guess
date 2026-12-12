@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 
+import com.asdflj.nech.utils.matching.Initials;
 import com.hfstudio.neiguess.NEIGuess;
 import com.hfstudio.neiguess.api.ISuggestionSource;
 import com.hfstudio.neiguess.api.NEIGuessAPI;
@@ -218,6 +219,8 @@ public class SuggestionEngine {
             }
         }
         if (scope == null && out.isEmpty()) return mixedRows();
+        Initials initials = PinyinBridge.initials(key);
+        if (initials != null) initials.prioritize(out, Suggestion::display, prefixOnly);
         return finish(out);
     }
 

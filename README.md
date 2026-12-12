@@ -44,6 +44,9 @@ NEI Guess 会自动识别并转换常见搜索词：
 NEI Guess 内置 NeverEnoughCharacters-Rework（`nech`），可以使用拼音或首字母搜索。升级时请移除旧的 NeverEnoughCharacters-Rework JAR，原有的 `config/NeverEnoughCharacters.cfg` 和 `pinin/` 下的 Lua 脚本可以继续使用。
 
 - `yyny` → 应用能源2
+- 全拼输入 `xian` 可以同时匹配「先」和「西安」。输入 `xi'an` 或 `xi’an` 会在 `xi` 后断开，只匹配「西安」这类分音结果。
+- NEI 选项中的「拼音首字母优先」默认开启。输入 `xshs` 时，物品列表和搜索建议会把逐字匹配的「小石红石」排在按 `x + sh + s` 匹配的「小石山」前面。输入 `xs'hs` 可明确分开 `s` 和 `h`。
+- 使用 PhonIn 0.2.1，支持全拼、国标等七种双拼布局和大千注音。双拼按所选布局的首键简拼，零声母按该布局编码。
 - 支持物品名称、模组名称和矿辞名称。
 - `@`、`$` 等搜索语法提示也支持拼音匹配。
 - 沿用 NeverEnoughCharacters-Rework 的模糊音设置。

@@ -2,13 +2,13 @@ package com.asdflj.nech;
 
 import com.asdflj.nech.utils.Match;
 
-import me.towdium.pinin.PinIn;
+import dev.vfyjxf.phonin.PhonInEngine;
 
 public class API {
 
     public static API INSTANCE = new API();
 
-    public PinIn getPinIn() {
+    public PhonInEngine getPinIn() {
         return Match.context;
     }
 

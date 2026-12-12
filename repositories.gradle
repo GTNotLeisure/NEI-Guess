@@ -4,5 +4,14 @@ repositories {
     maven {
         url = uri("https://jitpack.io")
     }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "PhonIn"
+                url = uri("https://jitpack.io")
+            }
+        }
+        filter { includeGroup("com.github.vfyjxf.PhonIn") }
+    }
 }
 

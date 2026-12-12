@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +18,7 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.oredict.OreDictionary;
 
 import com.asdflj.nech.utils.Match;
+import com.asdflj.nech.utils.matching.Initials;
 import com.hfstudio.neiguess.NEIGuess;
 import com.hfstudio.neiguess.client.search.PhoneticNameIndex;
 import com.hfstudio.neiguess.config.ChatMatchConfig;
@@ -34,7 +36,7 @@ public class ItemIndexes {
     private static final int MAX_LINK_HITS = 8;
 
     private record NameIndex(String[] names, String[] lower, boolean[] ascii, ItemStack[] stacks, int[] lengthStart,
-        Map<String, Integer> byName, PhoneticNameIndex phonetic) {
+        Map<String, Integer> byName, Map<ItemStack, String> byStack, PhoneticNameIndex phonetic) {
 
         static final NameIndex EMPTY = new NameIndex(
             new String[0],
@@ -43,6 +45,7 @@ public class ItemIndexes {
             new ItemStack[0],
             new int[MAX_NAME + 2],
             new HashMap<>(),
+            Map.of(),
             null);
     }
 
@@ -84,12 +87,16 @@ public class ItemIndexes {
         try {
             List<ItemStack> items = new ArrayList<>(ItemList.items);
             Map<String, ItemStack> byName = new LinkedHashMap<>();
+            Map<ItemStack, String> byStack = new IdentityHashMap<>(items.size());
             Map<String, ItemStack> byId = new HashMap<>();
             Map<String, ItemStack> byMod = new HashMap<>();
             for (ItemStack stack : items) {
                 if (stack == null || stack.getItem() == null) continue;
                 String name = cleanName(stack);
-                if (name != null) byName.putIfAbsent(name, stack);
+                if (name != null) {
+                    byName.putIfAbsent(name, stack);
+                    byStack.put(stack, name);
+                }
                 String key = keyOf(stack);
                 if (key != null) {
                     int at = key.indexOf('@');
@@ -98,7 +105,7 @@ public class ItemIndexes {
                 String mod = modOf(stack);
                 if (mod != null) byMod.putIfAbsent(mod, stack);
             }
-            NameIndex index = buildNames(byName);
+            NameIndex index = buildNames(byName, byStack);
             ChatLinkIndex linkIndex = buildLinks(index, byId, byMod);
             names = index;
             links = linkIndex;
@@ -126,7 +133,14 @@ public class ItemIndexes {
         }
     }
 
-    static boolean isRawKey(String n) {
+    public static String nameOf(ItemStack stack) {
+        String cached = names.byStack.get(stack);
+        if (cached != null) return cached;
+        String name = cleanName(stack);
+        return name == null ? "" : name;
+    }
+
+    public static boolean isRawKey(String n) {
         if (n.indexOf(' ') >= 0) return false;
         if (n.endsWith(".name")) return true;
         String[] parts = n.split("\\.");
@@ -138,7 +152,7 @@ public class ItemIndexes {
         };
     }
 
-    private static NameIndex buildNames(Map<String, ItemStack> byName) {
+    private static NameIndex buildNames(Map<String, ItemStack> byName, Map<ItemStack, String> byStack) {
         String[] sorted = byName.keySet()
             .toArray(new String[0]);
         Arrays.sort(
@@ -161,7 +175,7 @@ public class ItemIndexes {
             lengthStart[Math.min(s.length(), MAX_NAME + 1)] = i;
         }
         for (int l = MAX_NAME; l >= 0; l--) lengthStart[l] = Math.min(lengthStart[l], lengthStart[l + 1]);
-        return new NameIndex(sorted, lower, ascii, stacks, lengthStart, pos, new PhoneticNameIndex(lower));
+        return new NameIndex(sorted, lower, ascii, stacks, lengthStart, pos, byStack, new PhoneticNameIndex(lower));
     }
 
     private static ChatLinkIndex buildLinks(NameIndex index, Map<String, ItemStack> byId,
@@ -275,24 +289,38 @@ public class ItemIndexes {
         String key = input.trim()
             .toLowerCase(Locale.ROOT);
         int[] matches = matches(idx, key, prefixOnly);
+        Initials initials = PinyinBridge.initials(key);
         boolean pinyin = Match.isPinyinEnabled();
-        List<T> substrings = new ArrayList<>(Math.min(limit, matches.length));
+        List<T> initialSubstrings = new ArrayList<>();
+        List<T> prefixes = initials == null ? out : new ArrayList<>();
+        List<T> substrings = new ArrayList<>();
         for (int i : matches) {
-            boolean prefix = prefixOnly || idx.lower()[i].startsWith(key)
-                || pinyin && !idx.ascii()[i] && PinyinBridge.begins(idx.lower()[i], key);
-            if (!prefix && substrings.size() >= limit) continue;
+            int start = initials == null ? -1 : initials.firstIn(idx.lower()[i], prefixOnly);
+            List<T> bucket;
+            if (start >= 0) bucket = start == 0 ? out : initialSubstrings;
+            else {
+                if (prefixes.size() >= limit) continue;
+                boolean prefix = prefixOnly || idx.lower()[i].startsWith(key)
+                    || pinyin && !idx.ascii()[i] && PinyinBridge.begins(idx.lower()[i], key);
+                bucket = prefix ? prefixes : substrings;
+            }
+            if (bucket.size() >= limit) continue;
             T row = candidate.apply(idx.names()[i]);
             if (row == null) continue;
-            if (prefix) {
-                out.add(row);
-                if (out.size() >= limit) break;
-            } else substrings.add(row);
+            bucket.add(row);
+            if (out.size() == limit) return out;
         }
-        for (T row : substrings) {
-            if (out.size() >= limit) break;
-            out.add(row);
+        if (initials != null) {
+            append(out, initialSubstrings, limit);
+            append(out, prefixes, limit);
         }
+        append(out, substrings, limit);
         return out;
+    }
+
+    private static <T> void append(List<T> rows, List<T> more, int limit) {
+        int count = Math.min(more.size(), limit - rows.size());
+        for (int i = 0; i < count; i++) rows.add(more.get(i));
     }
 
     private static int[] matches(NameIndex idx, String key, boolean prefixOnly) {

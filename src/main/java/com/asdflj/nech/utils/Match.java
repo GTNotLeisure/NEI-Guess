@@ -1,47 +1,35 @@
 package com.asdflj.nech.utils;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.asdflj.nech.NechConfig;
-import com.asdflj.nech.NechConfig.Spell;
 import com.asdflj.nech.utils.matching.InputPlanCache;
-import com.asdflj.nech.utils.matching.PhoneticContexts;
+import com.asdflj.nech.utils.matching.Phonetics;
 import com.asdflj.nech.utils.matching.QueryParser;
 import com.asdflj.nech.utils.matching.RegexSupport;
 
-import me.towdium.pinin.DictLoader;
-import me.towdium.pinin.PinIn;
-import me.towdium.pinin.searchers.Searcher.Logic;
-import me.towdium.pinin.searchers.TreeSearcher;
+import dev.vfyjxf.phonin.CompiledQuery;
+import dev.vfyjxf.phonin.MatchMode;
+import dev.vfyjxf.phonin.PhonInEngine;
+import dev.vfyjxf.phonin.search.TreeSearcher;
 
 public class Match {
 
-    public static final PinIn context = new PinIn(new Loader()).config()
-        .accelerate(true)
-        .commit();
+    public static final PhonInEngine context = Phonetics.create();
     public static final List<ITextFunction<String, String>> textMiddleware = new CopyOnWriteArrayList<>();
     public static final List<IInputFunction<String, Set<String>>> inputMiddleware = new CopyOnWriteArrayList<>();
     private static final List<BiPredicate<String, String>> additionalMatchers = new CopyOnWriteArrayList<>();
-    private static final Set<TreeSearcher<?>> searchers = Collections.newSetFromMap(new WeakHashMap<>());
     private static final InputPlanCache inputCache = new InputPlanCache(32);
-    private static final PhoneticContexts matchingContexts = new PhoneticContexts(
-        () -> new PinIn(new Loader()).config()
-            .accelerate(true)
-            .commit());
+    private static final ThreadLocal<Query> queries = new ThreadLocal<>();
     private static final AtomicLong revision = new AtomicLong();
-    private static PhoneticSettings phoneticSettings;
     private static volatile boolean pinyinEnabled = true;
 
     public static boolean isPinyinEnabled() {
@@ -63,12 +51,19 @@ public class Match {
         return revision.get();
     }
 
-    public static <T> TreeSearcher<T> searcher(Logic logic) {
-        synchronized (context) {
-            TreeSearcher<T> searcher = new TreeSearcher<>(logic, context);
-            searchers.add(searcher);
-            return searcher;
+    public static <T> TreeSearcher<T> searcher(MatchMode mode) {
+        return context.newTreeSearcher(mode);
+    }
+
+    private record Query(String input, CompiledQuery compiled) {}
+
+    private static CompiledQuery compiled(String input) {
+        Query query = queries.get();
+        if (query == null || !query.input.equals(input) || query.compiled.snapshot() != context.snapshot()) {
+            query = new Query(input, context.compile(input));
+            queries.set(query);
         }
+        return query.compiled;
     }
 
     public static int rank(Object owner, String text, String query) {
@@ -91,17 +86,20 @@ public class Match {
             } catch (RuntimeException ignored) {}
         }
         for (String term : inputCache.terms(input, revision.get(), inputMiddleware)) {
-            if (!containsRaw(processed, term)) return false;
+            if (term.equals(input) && processed == text) {
+                if (!phoneticContains(text, term)) return false;
+            } else if (!containsRaw(processed, term)) return false;
         }
         return true;
     }
 
     public static boolean containsRaw(String text, String query) {
         if (text == null || query == null) return false;
-        if (text.contains(query)) return true;
-        if (!pinyinEnabled || isAscii(text)) return false;
-        return matchingContexts.current()
-            .contains(text, query);
+        return text.contains(query) || phoneticContains(text, query);
+    }
+
+    private static boolean phoneticContains(String text, String query) {
+        return pinyinEnabled && !isAscii(text) && compiled(query).contains(text);
     }
 
     public static boolean begins(String text, String query) {
@@ -112,8 +110,7 @@ public class Match {
         if (text == null || query == null) return false;
         if (text.startsWith(query)) return true;
         if (!pinyinEnabled || isAscii(text)) return false;
-        return matchingContexts.current()
-            .begins(text, query);
+        return compiled(query).begins(text);
     }
 
     public static boolean contains(CharSequence text, CharSequence query) {
@@ -141,8 +138,7 @@ public class Match {
         if (text == null || !(query instanceof String input)) return false;
         if (text.equals(input)) return true;
         if (!pinyinEnabled || isAscii(text)) return false;
-        return matchingContexts.current()
-            .matches(text, input);
+        return compiled(input).matches(text);
     }
 
     public static Matcher matcher(Pattern pattern, CharSequence text) {
@@ -197,9 +193,9 @@ public class Match {
         if (trailing) return begins(text, literal);
         if (leading) {
             if (!pinyinEnabled) return false;
-            PinIn matcher = matchingContexts.current();
+            CompiledQuery matcher = compiled(literal);
             for (int index = 0; index <= text.length(); index++) {
-                if (matcher.matches(text.substring(index), literal)) return true;
+                if (matcher.matches(text.substring(index))) return true;
             }
             return false;
         }
@@ -259,61 +255,7 @@ public class Match {
     }
 
     public static void refresh() {
-        synchronized (context) {
-            PhoneticSettings current = new PhoneticSettings(
-                NechConfig.EnableFZh2Z,
-                NechConfig.EnableFSh2S,
-                NechConfig.EnableFCh2C,
-                NechConfig.EnableFAng2An,
-                NechConfig.EnableFIng2In,
-                NechConfig.EnableFEng2En,
-                NechConfig.EnableFU2V,
-                NechConfig.KeyboardType);
-            if (!current.equals(phoneticSettings)) {
-                applySettings(context.config(), current).commit();
-                matchingContexts.configure(config -> applySettings(config, current));
-                searchers.forEach(TreeSearcher::refresh);
-                phoneticSettings = current;
-            }
-        }
+        Phonetics.reload(context);
         refreshInput();
-    }
-
-    private record PhoneticSettings(boolean zhToZ, boolean shToS, boolean chToC, boolean angToAn, boolean ingToIn,
-        boolean engToEn, boolean uToV, Spell keyboard) {}
-
-    private static PinIn.Config applySettings(PinIn.Config config, PhoneticSettings settings) {
-        return config.fZh2Z(settings.zhToZ)
-            .fSh2S(settings.shToS)
-            .fCh2C(settings.chToC)
-            .fAng2An(settings.angToAn)
-            .fIng2In(settings.ingToIn)
-            .fEng2En(settings.engToEn)
-            .fU2V(settings.uToV)
-            .keyboard(settings.keyboard.get());
-    }
-
-    public static class Loader extends DictLoader.Default {
-
-        public Loader() {}
-
-        @Override
-        public void load(BiConsumer<Character, String[]> feed) {
-            super.load(feed);
-            feed.accept('鿏', new String[] { "mai4" });
-            feed.accept('鿔', new String[] { "ge1" });
-            feed.accept('鿭', new String[] { "ni3" });
-            feed.accept('鿬', new String[] { "tian2" });
-            feed.accept('鿫', new String[] { "ao4" });
-            feed.accept('\ue900', new String[] { "lu2" });
-            feed.accept('\ue901', new String[] { "du4" });
-            feed.accept('\ue902', new String[] { "xi3" });
-            feed.accept('\ue903', new String[] { "bo1" });
-            feed.accept('\ue904', new String[] { "hei1" });
-            feed.accept('\ue906', new String[] { "da2" });
-            feed.accept('\ue907', new String[] { "lun2" });
-            feed.accept('\ue910', new String[] { "fu1" });
-            feed.accept('\ue912', new String[] { "li4" });
-        }
     }
 }

@@ -20,6 +20,7 @@ public enum Mixins implements IMixins {
             "search.MixinNeiSearchFilters",
             "search.MixinNeiTextSearch",
             "search.MixinNeiItemSearch",
+            "search.MixinNeiItemOrder",
             "GuiContainerManagerMixin",
             "ScreenCaptureMixin")
         .setPhase(Phase.LATE)

@@ -7,7 +7,10 @@ import com.asdflj.nech.utils.Match;
 import com.gtnewhorizon.gtnhlib.config.Config;
 import com.gtnewhorizon.gtnhlib.config.ConfigurationManager;
 
-import me.towdium.pinin.Keyboard;
+import dev.vfyjxf.phonin.Keyboard;
+import dev.vfyjxf.phonin.PhoneticSpec;
+import dev.vfyjxf.phonin.mandarin.ShuangpinKeyboard;
+import dev.vfyjxf.phonin.zhuyin.DaqianKeyboard;
 
 @Config(modid = NeverEnoughCharacters.MODID, filename = "NeverEnoughCharacters", category = "general")
 @Config.LangKeyPattern(pattern = "nech.config.%field")
@@ -132,19 +135,25 @@ public class NechConfig {
 
     public enum Spell {
 
-        QUANPIN(Keyboard.QUANPIN),
-        DAQIAN(Keyboard.DAQIAN),
-        XIAOHE(Keyboard.XIAOHE),
-        ZIRANMA(Keyboard.ZIRANMA),
-        SOUGOU(Keyboard.SOUGOU),
-        GUOBIAO(Keyboard.GUOBIAO),
-        MICROSOFT(Keyboard.MICROSOFT),
-        PINYINPP(Keyboard.PINYINPP),
-        ZIGUANG(Keyboard.ZIGUANG);
+        QUANPIN(Keyboard.IDENTITY),
+        DAQIAN(PhoneticSpec.ZHUYIN, DaqianKeyboard.instance()),
+        XIAOHE(ShuangpinKeyboard.flypy()),
+        ZIRANMA(ShuangpinKeyboard.zrm()),
+        SOUGOU(ShuangpinKeyboard.sogou()),
+        GUOBIAO(ShuangpinKeyboard.guobiao()),
+        MICROSOFT(ShuangpinKeyboard.mspy()),
+        PINYINPP(ShuangpinKeyboard.pyjj()),
+        ZIGUANG(ShuangpinKeyboard.ziguang());
 
+        public final PhoneticSpec spec;
         public final Keyboard keyboard;
 
         Spell(Keyboard keyboard) {
+            this(PhoneticSpec.MANDARIN, keyboard);
+        }
+
+        Spell(PhoneticSpec spec, Keyboard keyboard) {
+            this.spec = spec;
             this.keyboard = keyboard;
         }
 

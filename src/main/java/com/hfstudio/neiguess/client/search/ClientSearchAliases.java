@@ -35,8 +35,8 @@ import codechicken.nei.search.ModNameFilter;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.LoaderState;
 import cpw.mods.fml.common.ModContainer;
-import me.towdium.pinin.searchers.Searcher.Logic;
-import me.towdium.pinin.searchers.TreeSearcher;
+import dev.vfyjxf.phonin.MatchMode;
+import dev.vfyjxf.phonin.search.TreeSearcher;
 
 public class ClientSearchAliases implements BiPredicate<String, String> {
 
@@ -207,9 +207,7 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
             if (term.length() == 1) {
                 candidates = snapshot.singleCharacters.getOrDefault(term, List.of());
             } else if (Match.isPinyinEnabled()) {
-                synchronized (Match.context) {
-                    candidates = snapshot.index == null ? List.of() : snapshot.index.search(term);
-                }
+                candidates = snapshot.index == null ? List.of() : snapshot.index.search(term);
             } else {
                 candidates = new ArrayList<>();
                 for (AliasRule rule : snapshot.rules) if (rule.alias.contains(term)) candidates.add(rule);
@@ -291,16 +289,8 @@ public class ClientSearchAliases implements BiPredicate<String, String> {
         singleCharacters.replaceAll((word, entries) -> List.copyOf(entries));
         Map<String, List<String>> aliases = new HashMap<>();
         grouped.forEach((target, words) -> aliases.put(target, List.copyOf(words)));
-        TreeSearcher<AliasRule> index = Match.searcher(Logic.CONTAIN);
-        for (int start = 0; start < rules.size(); start += 64) {
-            int end = Math.min(start + 64, rules.size());
-            synchronized (Match.context) {
-                for (int i = start; i < end; i++) {
-                    AliasRule rule = rules.get(i);
-                    index.put(rule.alias, rule);
-                }
-            }
-        }
+        TreeSearcher<AliasRule> index = Match.searcher(MatchMode.CONTAINS);
+        for (AliasRule rule : rules) index.put(rule.alias, rule);
         // Forge returns a copy of its ID-to-name table in ID order.
         Map<String, Integer> oreIds = new HashMap<>(oreNames.length);
         for (int id = 0; id < oreNames.length; id++) oreIds.put(oreNames[id], id);

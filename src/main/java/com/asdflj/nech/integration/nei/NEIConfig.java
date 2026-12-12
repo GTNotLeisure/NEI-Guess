@@ -21,6 +21,7 @@ public class NEIConfig implements IConfigureNEI {
     public void loadConfig() {
         if (registered) return;
         API.addOption(new BaseToggleButton(ButtonConstants.PINYIN));
+        API.addOption(new BaseToggleButton(ButtonConstants.INITIALS_FIRST));
         API.addOption(new BaseToggleButton(ButtonConstants.COMMA));
         API.addOption(new BaseToggleButton(ButtonConstants.PARENTHESES));
         API.addOption(new BaseToggleButton(ButtonConstants.VOLTAGE));
@@ -33,6 +34,7 @@ public class NEIConfig implements IConfigureNEI {
         Settings current = settings;
         return switch (identifier) {
             case ButtonConstants.PINYIN -> current.pinyin;
+            case ButtonConstants.INITIALS_FIRST -> current.initialsFirst;
             case ButtonConstants.COMMA -> current.ignoreComma;
             case ButtonConstants.PARENTHESES -> current.ignoreParentheses;
             case ButtonConstants.VOLTAGE -> current.splitVoltage;
@@ -49,7 +51,8 @@ public class NEIConfig implements IConfigureNEI {
             readValue(ButtonConstants.PARENTHESES),
             readValue(ButtonConstants.VOLTAGE),
             readValue(ButtonConstants.LUA_SCRIPT),
-            readValue(ButtonConstants.PINYIN));
+            readValue(ButtonConstants.PINYIN),
+            readValue(ButtonConstants.INITIALS_FIRST));
         if (settings.equals(current)) return false;
         settings = current;
         Match.setPinyinEnabled(current.pinyin);
@@ -73,7 +76,12 @@ public class NEIConfig implements IConfigureNEI {
     }
 
     public record Settings(boolean ignoreComma, boolean ignoreParentheses, boolean splitVoltage, boolean luaScript,
-        boolean pinyin) {
+        boolean pinyin, boolean initialsFirst) {
+
+        public Settings(boolean ignoreComma, boolean ignoreParentheses, boolean splitVoltage, boolean luaScript,
+            boolean pinyin) {
+            this(ignoreComma, ignoreParentheses, splitVoltage, luaScript, pinyin, true);
+        }
 
         public Settings(boolean ignoreComma, boolean ignoreParentheses, boolean splitVoltage, boolean luaScript) {
             this(ignoreComma, ignoreParentheses, splitVoltage, luaScript, true);
