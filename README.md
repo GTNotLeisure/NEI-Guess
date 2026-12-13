@@ -86,6 +86,8 @@ NEI Guess maps creative tabs and item registrations to mod names and IDs, so Chi
 
 Supports full Pinyin and initials for Chinese item, mod, and ore names (for example, `yyny` matches `应用能源`). Prefix hints (`@`, `$`) also support Pinyin. Powered by PhonIn 0.2.1, it supports seven Shuangpin layouts, Daqian Zhuyin, and existing fuzzy pronunciation settings.
 
+- In NEI regex mode, `^gb` finds `钢板`, `钢板模具` and `GB Machine` and excludes `不锈钢板`. Use `gb$` for a suffix or `^gb$` for a whole name. Full Pinyin (`^gangban`), Chinese (`^钢板`) and mixed input (`^钢b`) also work.
+- In the default wildcard mode, type `r/^gb/`. Pinyin supports anchors and `.*` at either edge. NEI handles more complex expressions such as groups and character classes with its native regex engine.
 - `xian` matches both `先` and `西安`; use `xi'an` or `xi’an` to force a syllable break.
 - Initials take priority by default (`xshs` ranks `小石红石` ahead of `小石山`); type `xs'hs` to separate `s` and `h`.
 - Shuangpin initials use the first key of each syllable in the selected layout, including zero-initial syllables.

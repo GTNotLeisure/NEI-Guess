@@ -9,11 +9,14 @@ import com.asdflj.nech.NechConfig;
 import com.asdflj.nech.NechConfig.Spell;
 
 import dev.vfyjxf.phonin.AbbrevPolicy;
+import dev.vfyjxf.phonin.CompiledQuery;
 import dev.vfyjxf.phonin.Keyboard;
 import dev.vfyjxf.phonin.PhonInConfig;
 import dev.vfyjxf.phonin.PhonInEngine;
 import dev.vfyjxf.phonin.PhoneticSpec;
 import dev.vfyjxf.phonin.fuzzy.FuzzyRules;
+import dev.vfyjxf.phonin.match.Backtrack;
+import dev.vfyjxf.phonin.match.Backtrack.Source;
 import dev.vfyjxf.phonin.util.PinyinInitials;
 
 public class Phonetics {
@@ -60,6 +63,42 @@ public class Phonetics {
 
     public static boolean isQuanpin(Keyboard keyboard) {
         return keyboard instanceof PinyinKeyboard pinyin && pinyin.layout.isIdentity();
+    }
+
+    public static boolean endsWith(String text, CompiledQuery query) {
+        String keys = query.normalizedQuery();
+        if (keys.isEmpty()) return true;
+        // Each matched code point consumes at least one key.
+        int offset = text.length();
+        boolean supplementary = false;
+        for (int remaining = keys.length(); remaining > 0 && offset > 0; remaining--) {
+            int codePoint = text.codePointBefore(offset);
+            offset -= Character.charCount(codePoint);
+            if (offset == 0) return query.matches(text);
+            supplementary |= Character.isSupplementaryCodePoint(codePoint);
+            if (query.snapshot()
+                .charNode(codePoint)
+                .matchBits(keys, 0, false) == 0) continue;
+            // Backtrack advances one index per code point. Delegate surrogate pairs to PhonIn.
+            if (supplementary ? query.matches(text.substring(offset))
+                : Backtrack.run(new Suffix(text, query), offset, keys, 0, false)) return true;
+        }
+        return false;
+    }
+
+    private record Suffix(String text, CompiledQuery query) implements Source {
+
+        @Override
+        public boolean end(int pos) {
+            return pos >= text.length();
+        }
+
+        @Override
+        public int matchBitsAt(int pos, int queryOff) {
+            return query.snapshot()
+                .charNodeBmp(text.charAt(pos))
+                .matchBits(query.normalizedQuery(), queryOff, false);
+        }
     }
 
     private static class PinyinKeyboard implements Keyboard {

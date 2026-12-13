@@ -23,12 +23,14 @@ public abstract class MixinNeiItemSearch {
     @Shadow
     public Pattern pattern;
 
+    // Keep the original hook when another transformer separates matcher() from find().
     @WrapOperation(
         method = "matches",
         at = @At(
             value = "INVOKE",
             target = "Ljava/util/regex/Pattern;matcher(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;"),
-        require = 1)
+        require = 0,
+        expect = 0)
     private Matcher neiguess$matchItemName(Pattern pattern, CharSequence text, Operation<Matcher> original) {
         return Match.matcher(pattern, text, original.call(pattern, text), false);
     }

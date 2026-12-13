@@ -30,6 +30,10 @@ public class SearchPatches {
     }
 
     public static boolean regex(MethodNode method) {
+        return regex(method, false);
+    }
+
+    public static boolean regex(MethodNode method, boolean itemAliases) {
         boolean changed = replaceInvocations(method, SearchPredicates.REGEX);
         Set<LabelNode> boundaries = controlFlowBoundaries(method);
         for (AbstractInsnNode node : method.instructions.toArray()) {
@@ -49,7 +53,7 @@ public class SearchPatches {
                 new MethodInsnNode(
                     Opcodes.INVOKESTATIC,
                     MATCH_OWNER,
-                    "find",
+                    itemAliases ? "findText" : "find",
                     "(Ljava/util/regex/Pattern;Ljava/lang/CharSequence;)Z",
                     false));
             method.instructions.remove(consumer);

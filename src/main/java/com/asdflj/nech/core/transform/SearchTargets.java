@@ -4,7 +4,10 @@ import java.util.List;
 
 public class SearchTargets {
 
+    private static final String ITEM_NAMES = "codechicken.nei.ItemList$PatternItemFilter";
+
     private static final List<String> REGEX = List.of(
+        ITEM_NAMES + ":matches",
         "net.p455w0rd.wirelesscraftingterminal.client.me.ItemRepo:updateView",
         "com.glodblock.github.client.me.FluidRepo:updateView",
         "com.glodblock.github.client.me.EssentiaRepo:updateView",
@@ -118,6 +121,10 @@ public class SearchTargets {
         "com.hfstudio.guidenh.client.capture.ui.CaptureSettingsPanel:filter");
 
     private SearchTargets() {}
+
+    public static boolean usesItemAliases(String owner) {
+        return ITEM_NAMES.equals(owner.replace('/', '.'));
+    }
 
     public static String[] regexMethods() {
         return REGEX.toArray(new String[0]);

@@ -15,6 +15,7 @@ import com.asdflj.nech.utils.matching.InputPlanCache;
 import com.asdflj.nech.utils.matching.Phonetics;
 import com.asdflj.nech.utils.matching.QueryParser;
 import com.asdflj.nech.utils.matching.RegexSupport;
+import com.asdflj.nech.utils.matching.RegexSupport.Search;
 
 import dev.vfyjxf.phonin.CompiledQuery;
 import dev.vfyjxf.phonin.MatchMode;
@@ -146,12 +147,30 @@ public class Match {
     }
 
     public static boolean find(Pattern pattern, CharSequence text) {
+        return find(pattern, text, true);
+    }
+
+    public static boolean findText(Pattern pattern, CharSequence text) {
+        // NEI resolves aliases against the actual stack after checking every display name.
+        return find(pattern, text, false);
+    }
+
+    private static boolean find(Pattern pattern, CharSequence text, boolean includeAliases) {
+        Search search = RegexSupport.search(pattern);
+        if (search != null && search.anchored() && text instanceof String value) {
+            return search.findAnchored(pattern, value) || phoneticMatch(value, search, false);
+        }
         if (pattern.matcher(text)
             .find()) return true;
-        String literal = literalPattern(pattern);
-        if (literal == null) return false;
-        return (pattern.flags() & Pattern.CASE_INSENSITIVE) != 0 ? containsIgnoreCase(text, literal)
-            : contains(text, literal);
+        if (search == null) return false;
+        String value = text.toString();
+        if (search.anchored()) return phoneticMatch(value, search, false);
+        String literal = search.literal();
+        if ((pattern.flags() & Pattern.CASE_INSENSITIVE) != 0) {
+            value = value.toLowerCase(Locale.ROOT);
+            literal = literal.toLowerCase(Locale.ROOT);
+        }
+        return includeAliases ? contains(value, literal) : containsText(value, literal);
     }
 
     public static Matcher matcher(Pattern pattern, CharSequence text, Matcher original) {
@@ -159,11 +178,15 @@ public class Match {
     }
 
     public static Matcher matcher(Pattern pattern, CharSequence text, Matcher original, boolean includeAliases) {
-        String literal = literalPattern(pattern);
-        if (literal == null) return original;
+        Search search = RegexSupport.search(pattern);
+        if (search == null) return original;
         if (original.regionStart() != 0 || original.regionEnd() != text.length() || original.pattern() != pattern)
             return original;
         String value = text.toString();
+        String literal = search.literal();
+        if (search.anchored()) {
+            return phoneticMatch(value, search, false) ? original.reset(literal) : original;
+        }
         if (value.contains(literal)) return original;
         if ((pattern.flags() & Pattern.CASE_INSENSITIVE) != 0) {
             value = value.toLowerCase(Locale.ROOT);
@@ -180,26 +203,27 @@ public class Match {
         Pattern pattern = RegexSupport.compile(expression);
         if (pattern.matcher(text)
             .matches()) return true;
-        String literal = literalPattern(pattern);
-        if (literal == null) return false;
-        String body = RegexSupport.stripFlags(expression);
-        boolean leading = body.startsWith(".*");
-        boolean trailing = body.endsWith(".*");
+        Search search = RegexSupport.search(pattern);
+        if (search == null) return false;
+        if (search.anchored()) return phoneticMatch(text, search, true);
+        String literal = search.literal();
         if ((pattern.flags() & Pattern.CASE_INSENSITIVE) != 0) {
             text = text.toLowerCase(Locale.ROOT);
             literal = literal.toLowerCase(Locale.ROOT);
         }
-        if (leading && trailing) return contains(text, literal);
-        if (trailing) return begins(text, literal);
-        if (leading) {
-            if (!pinyinEnabled) return false;
-            CompiledQuery matcher = compiled(literal);
-            for (int index = 0; index <= text.length(); index++) {
-                if (matcher.matches(text.substring(index))) return true;
-            }
-            return false;
-        }
+        if (search.leadingWildcard() && search.trailingWildcard()) return contains(text, literal);
+        if (search.trailingWildcard()) return begins(text, literal);
+        if (search.leadingWildcard()) return pinyinEnabled && Phonetics.endsWith(text, compiled(literal));
         return equals(text, literal) || additionalMatch(text, literal);
+    }
+
+    private static boolean phoneticMatch(String text, Search search, boolean whole) {
+        if (!pinyinEnabled || isAscii(text)) return false;
+        CompiledQuery query = compiled(search.literal());
+        boolean start = (whole || search.startAnchor()) && !search.leadingWildcard();
+        boolean end = (whole || search.endAnchor()) && !search.trailingWildcard();
+        if (start) return end ? query.matches(text) : query.begins(text);
+        return end ? Phonetics.endsWith(text, query) : query.contains(text);
     }
 
     public static String literalPattern(Pattern pattern) {

@@ -10,8 +10,7 @@ import java.util.regex.Pattern;
 public class RegexSupport {
 
     private static final int CACHE_SIZE = 32;
-    private static final ThreadLocal<Cache> CACHE = ThreadLocal.withInitial(
-        () -> new Cache(new LinkedHashMap<>(CACHE_SIZE, 0.75f, true), new LinkedHashMap<>(CACHE_SIZE, 0.75f, true)));
+    private static final ThreadLocal<Cache> CACHE = ThreadLocal.withInitial(Cache::new);
 
     private RegexSupport() {}
 
@@ -20,7 +19,18 @@ public class RegexSupport {
     }
 
     public static String literal(Pattern pattern) {
-        return cached(CACHE.get().literals, pattern, key -> Optional.ofNullable(decode(key))).orElse(null);
+        Search search = search(pattern);
+        // Alias and ore indexes use substring matching and cannot enforce anchors.
+        return search == null || search.anchored() ? null : search.literal;
+    }
+
+    public static Search search(Pattern pattern) {
+        Cache cache = CACHE.get();
+        if (pattern != cache.pattern) {
+            cache.search = cached(cache.searches, pattern, key -> Optional.ofNullable(decode(key))).orElse(null);
+            cache.pattern = pattern;
+        }
+        return cache.search;
     }
 
     private static <K, V> V cached(Map<K, V> cache, K key, Function<K, V> factory) {
@@ -46,16 +56,20 @@ public class RegexSupport {
         return expression;
     }
 
-    private static String decode(Pattern pattern) {
+    private static Search decode(Pattern pattern) {
         String expression = pattern.pattern();
-        if ((pattern.flags() & Pattern.LITERAL) != 0) return expression;
+        if ((pattern.flags() & Pattern.LITERAL) != 0) return new Search(expression, false, false, false, false);
         if ((pattern.flags() & (Pattern.COMMENTS | Pattern.CANON_EQ)) != 0) return null;
         expression = stripFlags(expression);
-        if (expression.startsWith(".*")) expression = expression.substring(2);
-        if (expression.endsWith(".*")) expression = expression.substring(0, expression.length() - 2);
+        boolean startAnchor = expression.startsWith("^");
+        int start = startAnchor ? 1 : 0;
+        boolean leadingWildcard = expression.startsWith(".*", start);
+        if (leadingWildcard) start += 2;
+        boolean endAnchor = false;
+        boolean trailingWildcard = false;
         StringBuilder literal = new StringBuilder();
         boolean quoted = false;
-        for (int index = 0; index < expression.length(); index++) {
+        for (int index = start; index < expression.length(); index++) {
             char character = expression.charAt(index);
             if (quoted) {
                 if (character == '\\' && index + 1 < expression.length() && expression.charAt(index + 1) == 'E') {
@@ -67,12 +81,59 @@ public class RegexSupport {
                 if (escaped == 'Q') quoted = true;
                 else if (!Character.isLetterOrDigit(escaped)) literal.append(escaped);
                 else return null;
+            } else if (character == '$' && index == expression.length() - 1) {
+                endAnchor = true;
+            } else if (character == '.' && expression.startsWith(".*", index)) {
+                int end = expression.endsWith("$") ? expression.length() - 1 : expression.length();
+                if (index + 2 != end) return null;
+                trailingWildcard = true;
+                index++;
             } else if (character != '\\' && ".^$|?*+()[]{}".indexOf(character) < 0) {
                 literal.append(character);
             } else return null;
         }
-        return quoted ? null : literal.toString();
+        if (quoted) return null;
+        // Pure Han anchors need only the native matcher.
+        if ((startAnchor || endAnchor) && literal.codePoints()
+            .allMatch(Character::isIdeographic)) return null;
+        return new Search(literal.toString(), startAnchor, endAnchor, leadingWildcard, trailingWildcard);
     }
 
-    private record Cache(Map<String, Pattern> expressions, Map<Pattern, Optional<String>> literals) {}
+    public record Search(String literal, boolean startAnchor, boolean endAnchor, boolean leadingWildcard,
+        boolean trailingWildcard) {
+
+        public boolean anchored() {
+            return startAnchor || endAnchor;
+        }
+
+        public boolean findAnchored(Pattern pattern, String text) {
+            boolean start = startAnchor && !leadingWildcard;
+            boolean end = endAnchor && !trailingWildcard;
+            boolean ignoreCase = (pattern.flags() & Pattern.CASE_INSENSITIVE) != 0;
+            // Keep native line boundaries and ASCII-only case folding.
+            if ((!start && !end) || ignoreCase && (pattern.flags() & Pattern.UNICODE_CASE) == 0 || multiline(text)) {
+                return pattern.matcher(text)
+                    .find();
+            }
+            int offset = end ? text.length() - literal.length() : 0;
+            if (start && offset != 0) return false;
+            return text.regionMatches(ignoreCase, offset, literal, 0, literal.length());
+        }
+
+        private static boolean multiline(String text) {
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029') return true;
+            }
+            return false;
+        }
+    }
+
+    private static class Cache {
+
+        private final Map<String, Pattern> expressions = new LinkedHashMap<>(CACHE_SIZE, 0.75f, true);
+        private final Map<Pattern, Optional<Search>> searches = new LinkedHashMap<>(CACHE_SIZE, 0.75f, true);
+        private Pattern pattern;
+        private Search search;
+    }
 }

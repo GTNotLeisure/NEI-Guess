@@ -22,6 +22,7 @@ import com.asdflj.nech.NechConfig;
 import com.asdflj.nech.core.transform.MethodSelectors;
 import com.asdflj.nech.core.transform.SearchPatches;
 import com.asdflj.nech.core.transform.SearchPredicates;
+import com.asdflj.nech.core.transform.SearchTargets;
 import com.gtnewhorizon.gtnhlib.asm.SafeClassWriter;
 
 public class NechClassTransformer implements IClassTransformer {
@@ -92,7 +93,7 @@ public class NechClassTransformer implements IClassTransformer {
                 }
             }
             if ((kinds & STRINGS) != 0) changed |= SearchPatches.strings(method);
-            if ((kinds & REGEX) != 0) changed |= SearchPatches.regex(method);
+            if ((kinds & REGEX) != 0) changed |= SearchPatches.regex(method, SearchTargets.usesItemAliases(node.name));
         }
         return changed;
     }
