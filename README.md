@@ -1,154 +1,183 @@
-# NEI Guess
+<div align="center">
+  <img src="./src/main/resources/assets/neiguess/logo.png" width="225" alt="NEI Guess Logo">
 
-**让 NEI 搜索框变成浏览器地址栏。**
+  <h1>NEI Guess</h1>
+  <h2><em>Search NEI like a browser address bar</em></h2>
 
-点击 NEI 搜索框，即可查看收藏、搜索历史、任务需求、常用搜索词等候选内容；点击任意条目即可直接搜索。也支持拼音搜索、搜索词补全、聊天物品链接和自定义推荐词库。
+  <p><strong>English</strong> · <a href="./README.zh_CN.md">简体中文</a></p>
 
-> 本项目与 NEI 官方及其作者无隶属关系。
+  <p>
+    <a href="https://github.com/GTNotLeisure/NEI-Guess/releases/latest"><img src="https://img.shields.io/github/v/release/GTNotLeisure/NEI-Guess?style=for-the-badge&color=orange" alt="Latest release"></a>
+    <a href="./LICENSE.txt"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge" alt="GPLv3"></a>
+    <img src="https://img.shields.io/badge/Minecraft-1.7.10-green?style=for-the-badge" alt="Minecraft 1.7.10">
+  </p>
 
-## 功能介绍
+  <p>
+    <strong>Click the search box to access favorites, recent searches, and quest items.</strong>
+    <br>
+    Supports Tab completion, Pinyin search, and clickable item links in chat.
+  </p>
+</div>
 
-### 智能搜索建议
+<hr>
 
-打开搜索框后，NEI Guess 会根据你的使用习惯提供搜索建议。默认首页显示 8 条候选内容，后续页面按来源分类浏览。
+## Table of Contents
 
-| 来源 | 默认数量 | 内容 |
+- [Installation](#installation)
+- [Search Suggestions](#search-suggestions)
+- [Pinyin and Ore Dictionary](#pinyin-and-ore-dictionary)
+- [Chat Links and Icon Labels](#chat-links-and-icon-labels)
+- [Controls](#controls)
+- [Commands](#commands)
+- [Configuration](#configuration)
+- [For Addon Developers](#for-addon-developers)
+- [Building](#building)
+- [Credits and Licenses](#credits-and-licenses)
+
+<hr>
+
+## Installation
+
+Download the JAR from [GitHub Releases](https://github.com/GTNotLeisure/NEI-Guess/releases/latest) and place it in your Minecraft 1.7.10 Forge client's `mods` folder. This is a client-side mod; servers do not need it.
+
+| Required mod | CurseForge | Modrinth |
+|---|---|---|
+| NotEnoughItems Unofficial (GTNH 2.8+) | [NEI](https://www.curseforge.com/minecraft/mc-mods/notenoughitems-gtnh) | [NEI](https://modrinth.com/mod/notenoughitems-unofficial) |
+| GTNHLib | [GTNHLib](https://www.curseforge.com/minecraft/mc-mods/gtnhlib) | [GTNHLib](https://modrinth.com/mod/gtnhlib) |
+| UniMixins | [UniMixins](https://www.curseforge.com/minecraft/mc-mods/unimixins) | [UniMixins](https://modrinth.com/mod/unimixins) |
+
+[Better Questing](https://github.com/GTNewHorizons/BetterQuesting) is optional. When installed, NEI Guess suggests items required for recently viewed quests.
+
+> **Note:** NeverEnoughCharacters-Rework (`nech`) is bundled inside NEI Guess. Remove the standalone JAR before upgrading; your existing `config/NeverEnoughCharacters.cfg` and Lua scripts in `pinin/` will continue to work.
+
+## Search Suggestions
+
+Open your inventory and click the NEI search box or start typing to open the suggestion panel. Item tooltips underneath are hidden while the panel is open. Right-click any suggestion to pin it as a favorite, and hover to preview the exact query.
+
+![The mixed page with favorites, recent searches, and a recommended term](./screenshots/en_US/suggestions.png)
+
+The first page shows up to 8 rows across all sources by default. Scroll to view each source on its own page. Quotas, ordering, and enabled sources can all be adjusted in the config.
+
+| Source | Default quota | Description |
 |---|---:|---|
-| 收藏 | 2 | 手动收藏的搜索词，始终优先显示 |
-| 最近搜索 | 3 | 最近搜索过的词，自动合并 NEI 自带搜索历史 |
-| 任务需求 | 3 | 最近查看的未完成 BetterQuesting 任务所需物品 |
-| 常用搜索 | 1 | 搜索次数最多的词 |
-| 推荐 | 1 | 从推荐词库中随机选取 |
-| 上次选择 | — | 再次输入相同搜索词时，优先显示上次点开的物品 |
-| 聊天记录 | 0 | 从聊天消息中提取的物品，单独提供完整列表 |
+| Favorites | 2 | Pinned searches, always shown first |
+| Recent | 3 | Search history, merged with NEI's built-in history |
+| Quests | 3 | Items needed for unfinished Better Questing tasks |
+| Frequent | 1 | Most searched terms |
+| Recommendations | 1 | Random pick from the word list |
+| Last pick | 1 | The item you clicked last time for the same query |
+| Chat | 0 | Items recognized from chat, shown on a separate page by default |
 
-鼠标滚轮或键盘可以翻页。首页之后，每个来源都有独立页面，条目较多时会自动继续分页。其他模组也可以注册自己的候选来源。
+Start typing `diam` and press **Tab** to accept the gray completion. Typos suggest nearby item names. Plain text, wildcards, regular expressions, NEI's extended mode, and custom search prefixes are all supported.
 
-所有来源的显示数量、启用状态等都可以自行配置。
+![Typing diam suggests Diamond and filters the NEI item list](./screenshots/en_US/search.png)
 
-### 中文搜索与自动转换
+## Pinyin and Ore Dictionary
 
-NEI 原生的模组搜索（`@`）使用模组显示名称，而不是中文翻译。因此，直接搜索中文模组名通常无法得到结果。
+### Mod names and ore entries
 
-NEI Guess 会自动识别并转换常见搜索词：
+Type `@` to browse mods or `$` for ore dictionary entries. Typing `$ingot` lists matching entries with item names on the left and the exact query on the right (such as `$ingotIron`).
 
-- **模组名称**：输入中文模组名，自动转换为 NEI 支持的 `@"Mod Name"` 搜索格式。通过创造模式物品栏标签页和物品注册信息建立映射，不依赖特定整合包或语言文件；同时支持 modid，并内置取自 [GTNH-Translations](https://github.com/GTNewHorizons/GTNH-Translations) 的创造模式标签页中文名，英文客户端也能用中文搜模组。
-- **矿物词典**：1.7.10 没有现代版本的物品标签系统，因此使用矿物词典（Ore Dictionary）提供类似功能。输入物品名称可以找到相关矿辞，例如搜索「铜锭」可以匹配 `ingotCopper`；输入「锭」「小撮粉」「致密板」等格雷科技前缀译名（同样取自 GTNH-Translations）可以直接搜对应矿辞前缀。
-- **矿辞显示名称**：优先使用该矿辞第一个物品的显示名称，不依赖额外的人工翻译。
-- **搜索纠错**：如果原始搜索词无法在 NEI 中找到结果，会尝试模组名称、矿辞、modid 和物品名称匹配。原始搜索已经有效时，不会擅自修改搜索词。
+![Ore dictionary suggestions for $ingot with the exact query on each row](./screenshots/en_US/dictionary.png)
 
-同时兼容 NEI 的普通、通配符、正则表达式和扩展匹配模式，以及自定义搜索前缀。
+NEI Guess maps creative tabs and item registrations to mod names and IDs, so Chinese aliases resolve to queries like `@"Applied Energistics 2"` even on an English client. GregTech ore prefixes such as `锭` and `致密板` are also bundled. If your original query already returns results, it is left untouched; fallback matching only runs when a search returns nothing.
 
-### 拼音搜索
+### Chinese input
 
-NEI Guess 内置 NeverEnoughCharacters-Rework（`nech`），可以使用拼音或首字母搜索。升级时请移除旧的 NeverEnoughCharacters-Rework JAR，原有的 `config/NeverEnoughCharacters.cfg` 和 `pinin/` 下的 Lua 脚本可以继续使用。
+Supports full Pinyin and initials for Chinese item, mod, and ore names (for example, `yyny` matches `应用能源`). Prefix hints (`@`, `$`) also support Pinyin. Powered by PhonIn 0.2.1, it supports seven Shuangpin layouts, Daqian Zhuyin, and existing fuzzy pronunciation settings.
 
-- `yyny` → 应用能源2
-- 全拼输入 `xian` 可以同时匹配「先」和「西安」。输入 `xi'an` 或 `xi’an` 会在 `xi` 后断开，只匹配「西安」这类分音结果。
-- NEI 选项中的「拼音首字母优先」默认开启。输入 `xshs` 时，物品列表和搜索建议会把逐字匹配的「小石红石」排在按 `x + sh + s` 匹配的「小石山」前面。输入 `xs'hs` 可明确分开 `s` 和 `h`。
-- 使用 PhonIn 0.2.1，支持全拼、国标等七种双拼布局和大千注音。双拼按所选布局的首键简拼，零声母按该布局编码。
-- 支持物品名称、模组名称和矿辞名称。
-- `@`、`$` 等搜索语法提示也支持拼音匹配。
-- 沿用 NeverEnoughCharacters-Rework 的模糊音设置。
+- `xian` matches both `先` and `西安`; use `xi'an` or `xi’an` to force a syllable break.
+- Initials take priority by default (`xshs` ranks `小石红石` ahead of `小石山`); type `xs'hs` to separate `s` and `h`.
+- Shuangpin initials use the first key of each syllable in the selected layout, including zero-initial syllables.
 
-### 聊天物品链接
+## Chat Links and Icon Labels
 
-在 NEI 选项的「物品栏 → 聊天词条匹配」中，可以分别设置英文词条（纯 ASCII，默认启用）和其他语言词条（含非 ASCII 字符，默认关闭）。设置对新消息中的物品链接和聊天记录同时生效。例如，在简体中文客户端收到「用 minecraft:coal 和木炭」时，默认只给 `minecraft:coal` 加上链接。启用其他语言词条后，「木炭」也会变成链接。
+### Chat links
 
-支持识别：
-- 物品显示名称
-- `modid:name`
-- `$矿辞`
-- 模组名称
+Under **NEI Options → Inventory → Chat Term Matching**, ASCII terms are enabled by default and **Other Language Terms** is off by default. Changes apply to new messages. For example, `minecraft:coal` is linked by default in a message containing both `minecraft:coal` and `木炭`; enabling other languages links `木炭` as well.
 
-点击链接可以直接打开物品合成表，Ctrl + 点击查看用途，Alt + 点击复制物品 ID。Shift + 点击保留 Minecraft 原版的插入文字行为。
-
-悬停时会显示物品提示。矿辞和模组名称链接则会打开物品栏并自动填入对应的 NEI 搜索词。
-
-链接识别会优先匹配较长的名称，英文名称按完整单词匹配，并且不会覆盖其他模组已经注册的点击事件。所有操作均在客户端执行，不会向服务器发送命令。
-
-### 图标名称显示
-
-可在 NEI 绘制的物品和流体图标上叠加名称。
-
-在 NEI 配置界面的「物品栏 → 图标名称显示」中选择显示模式：仅物品、仅流体、显示、隐藏（默认）。同时提供普通 / Unicode 字体缩放、最小缩放、标签宽度、每行字符数、最多行数和文字描边设置。名称会自动缩小、换行或省略，并为数量显示预留空间。
-
-### 搜索辅助
-
-除此之外，还提供一些方便日常使用的小功能：
-
-- **灰色文字补全**：根据当前输入提供搜索词补全，按 Tab 接受。
-- **拼写纠错**：例如输入「钻石搞」，会提示你是否想搜索「钻石镐」。
-- **语法提示**：输入 `@` 或 `$` 时，显示对应的模组或矿辞搜索建议。
-- **任务浏览跟踪**：记录最近查看的任务，方便查找任务所需物品。
-- **搜索历史导出**：可以将历史记录导出为 CSV 文件，方便整理和分析。
-
-## 操作方式
-
-| 操作 | 功能 |
+| Action on an item link | Result |
 |---|---|
-| 左键 / Enter | 搜索选中的候选项 |
-| 右键 | 收藏或取消收藏 |
-| Shift + 右键 | 从历史记录或聊天记录中删除 |
-| 鼠标滚轮 | 翻页 |
-| 鼠标悬停 | 选中候选项，并显示实际搜索内容 |
-| 标题旁的 `?` | 查看操作说明 |
-| Tab | 接受灰色文字补全 |
-| Ctrl + Tab | 切换页面或来源筛选 |
-| ← / → | 搜索框为空时翻页 |
-| PageUp / PageDown | 随时翻页 |
-| ↑ / ↓ | 保留 NEI 原有的搜索历史操作 |
+| Hover | Show tooltip |
+| Click | Open recipes |
+| Ctrl + click | Show uses |
+| Alt + click | Copy item ID |
+| Shift + click | Insert text into chat |
 
-Enter 只会搜索当前鼠标悬停的候选项；没有悬停候选项时，会交还给 NEI 处理。
+Mod and ore links open the inventory with the corresponding search filled in. Matching favors longer names, respects English word boundaries, and preserves existing click events from other mods. All actions run locally on the client.
 
-## 配置与扩展
+### Icon labels
 
-### 配置文件
+Under **NEI Options → Inventory → Icon Name Overlay**, you can display names directly on items, fluids, or both (off by default). Font scale, minimum scale, width, line limits, and outlines are configurable; long names shrink or wrap automatically without covering stack counts.
 
-主配置文件位于：
+![Redstone search results with names overlaid on the item icons](./screenshots/en_US/labels.png)
 
-`config/neiguess/neiguess.cfg`
+## Controls
 
-也可以通过模组列表中的配置界面进行修改。
-
-搜索历史、收藏、点选记录和任务浏览记录保存在：
-
-`config/neiguess/history.json`
-
-### 自定义词库
-
-可以在以下目录添加 JSON 词库：
-
-`config/neiguess/lexicon/`
-
-支持的词库类型：
-
-| 文件类型 | 用途 |
+| Input | Action |
 |---|---|
-| `mods` | 模组名称别名 |
-| `ores` | 矿物词典别名 |
-| `oreDisplay` | 矿物词典显示名称 |
-| `recommend` | 推荐搜索词 |
+| Left-click or Enter | Search the hovered suggestion (otherwise Enter is handled by NEI) |
+| Right-click | Add or remove favorite |
+| Shift + right-click | Remove entry from search or chat history |
+| Hover | Select row and preview its query |
+| `?` in header | Show help |
+| Tab | Accept gray completion |
+| Ctrl + Tab | Switch pages or source filters |
+| Mouse wheel / Page Up / Page Down | Change pages |
+| Left / Right | Change pages when the search field is empty |
+| Up / Down | Browse NEI search history |
 
-修改后执行 `/neiguess reload` 即可重新加载，无需重启游戏。
+## Commands
 
-### 模组集成
+All commands run locally on the client.
 
-其他模组可以通过 IMC 添加自定义词条：
+| Command | Description |
+|---|---|
+| `/neiguess quest` | Show recently viewed quests and required items |
+| `/neiguess show <modid:name[@meta]>` | Open an item's recipes |
+| `/neiguess fav <term>` | Add or remove a favorite |
+| `/neiguess ban <term>` | Hide a suggestion |
+| `/neiguess unban <term\|all>` | Restore one or all hidden terms |
+| `/neiguess stats` | View statistics |
+| `/neiguess export` | Export search history to a UTF-8 CSV (with BOM for Excel) |
+| `/neiguess reload` | Reload custom word lists |
 
-- `addModAlias`
-- `addOreAlias`
-- `addRecommendWord`
+## Configuration
 
-也可以通过 `NEIGuessAPI.registerSource` 注册新的候选来源，自定义来源拥有独立页面和对应的显示逻辑。
+| Path | Description |
+|---|---|
+| `config/neiguess/neiguess.cfg` | Main config, also editable from the Mods menu |
+| `config/neiguess/history.json` | Search history, favorites, picks, and recent quests |
+| `config/neiguess/lexicon/` | Custom JSON word lists |
+| `config/neiguess/export-<timestamp>.csv` | Exported search history |
 
-内置的收藏、历史、任务等来源也使用同一套 API 实现。
+Add a JSON file such as `workshop.json` in `config/neiguess/lexicon/` and run `/neiguess reload` to apply without restarting:
 
-#### 在其他界面的搜索框中启用候选面板
+```json
+{ "recommend": ["$ingotIron", "$ingotGold"] }
+```
 
-如果你想让自己模组的 GUI 搜索框（例如终端或物品过滤框）也用上 NEI Guess 的候选面板，只需要在界面的 `initGui()` 里把搜索框绑定过来即可。玩家聚焦或输入时会自动弹出候选列表（支持拼音和中文别名），点选条目或按 `Tab` 补全后，内容会填回你的搜索框并触发刷新；按 `Esc` 可收起面板。
+| JSON key | Purpose |
+|---|---|
+| `mods` | Mod aliases |
+| `ores` | Ore dictionary aliases |
+| `oreDisplay` | Display templates for ore prefixes |
+| `recommend` | Recommended searches |
 
-以常见的 `GuiTextField` 为例（`NEIGuessAPI` 与 `ISuggestionField` 位于 `com.hfstudio.neiguess.api`，`Rectangle` 来自 `java.awt`）：
+## For Addon Developers
+
+Send IMC messages (`addModAlias`, `addOreAlias`, `addRecommendWord`) to add entries, or call `NEIGuessAPI.registerSource` to add a new suggestion source with its own page. Built-in favorites, history, and quests use the same API.
+
+### Bind a search field
+
+Call `bindSearchField` in your screen's `initGui()`. Selecting a suggestion or pressing `Tab` writes back to your field, and `Esc` closes the panel. Omit `refreshSearch()` if your widget refreshes automatically in `setText`.
+
+```java
+import java.awt.Rectangle;
+
+import com.hfstudio.neiguess.api.ISuggestionField;
+import com.hfstudio.neiguess.api.NEIGuessAPI;
+```
 
 ```java
 NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
@@ -161,7 +190,7 @@ NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
     public void setText(String text) {
         searchBox.setText(text);
         searchBox.setCursorPositionEnd();
-        refreshSearch(); // 若你的控件在 setText 时会自动刷新列表，这一行可省略
+        refreshSearch();
     }
 
     @Override
@@ -178,78 +207,38 @@ NEIGuessAPI.bindSearchField(this, "search", new ISuggestionField() {
 });
 ```
 
-常见场景处理：
-
-| 场景 | 做法 |
+| Scenario | Approach |
 |---|---|
-| 同一界面有多个搜索框 | 为每个搜索框传入不同的 `id`；`initGui()` 重建控件时沿用原 `id` 即可自动覆盖。 |
-| 界面未关闭但移除了搜索框 | 调用 `NEIGuessAPI.unbindSearchField(screen, id)` 解除绑定。 |
-| 控件隐藏或位于缩放/平移面板内 | `bounds()` 返回输入框在屏幕上的实际位置和宽高；暂时不可用时返回 `null`。 |
-| 过滤候选或改写填入的文字 | 覆盖 `acceptsSuggestion(suggestion)` 筛掉不需要的条目；覆盖 `suggestionText(suggestion)` 转成你自己的搜索语法（返回 `null` 表示跳过该项）。 |
-| 输入没变但界面筛选条件变了 | 覆盖 `suggestionRevision()` 并在条件变化时返回新值，面板就会重新刷新候选。 |
-| 添加界面专属的推荐词 | 用 `NEIGuessAPI.registerSource(...)` 注册来源；由于来源全局共享，可在来源的 `enabled()` 中判断界面是否打开，或配合 `acceptsSuggestion` 控制显示范围。 |
+| Multiple fields on one screen | Use distinct IDs; reusing the same ID in `initGui()` replaces the previous binding |
+| Removing a field while the screen is open | Call `NEIGuessAPI.unbindSearchField(screen, id)` |
+| Hidden, scaled, or translated field | Return its on-screen coordinates and size from `bounds()`, or `null` when hidden |
+| Filter or rewrite suggestions | Override `acceptsSuggestion` or `suggestionText` (return `null` to skip a row) |
+| Filters change without text changing | Override `suggestionRevision()` and return a new value to refresh |
+| Screen-specific sources | Register globally and gate with `enabled()` or `acceptsSuggestion` |
 
-## 与 JEI Guess 相比
+### Indexing and quests
 
-NEI Guess 在原版思路上做了一些针对 1.7.10 和 GTNH 环境的改进：
+Item variants (including metadata) are indexed on NEI's worker thread, and further typing narrows down previous matches. Typo checks compare similarly sized names and cache lookups. Quest suggestions skip completed subtasks and handle Better Questing sync states.
 
-- **更自然的交互**：打开 NEI 时不会自动弹出建议面板，只有点击搜索框或开始输入时才显示；面板显示时也会自动隐藏下方的物品提示。
-- **更好的搜索性能**：直接使用 NEI 的物品列表建立索引，包含不同 Meta 的物品变种；索引在 NEI 工作线程中构建，后续输入优先基于上一次搜索结果筛选，避免反复扫描整个物品列表。
-- **更准确的纠错**：只比较名称长度相近的候选词，并缓存搜索结果探测，减少不必要的计算。
-- **更可靠的任务推荐**：跳过已经完成的子任务，并正确处理 BetterQuesting 数据库同步期间的状态。
-- **可扩展的词库**：支持 JSON 配置、IMC 和 Java API，不需要修改模组本身就能添加别名和推荐来源。
-- **数据安全**：搜索历史使用原子写入，降低意外中断导致数据损坏的风险；CSV 导出带 BOM，可以直接使用 Excel 打开。
-- **中英文支持**：界面和配置均提供中文、英文版本。
+## Building
 
-## 命令
-
-以下命令均为客户端命令，不会发送到服务器。
-
-| 命令 | 说明 |
-|---|---|
-| `/neiguess quest` | 查看最近浏览的任务及其所需物品 |
-| `/neiguess show <modid:name[@meta]>` | 打开指定物品的合成表 |
-| `/neiguess fav <词>` | 收藏或取消收藏搜索词 |
-| `/neiguess ban <词>` | 屏蔽指定候选词 |
-| `/neiguess unban <词\|all>` | 恢复指定候选词或全部候选词 |
-| `/neiguess stats` | 查看模组统计信息 |
-| `/neiguess export` | 导出搜索历史为 CSV |
-| `/neiguess reload` | 重新加载自定义词库 |
-
-导出的文件保存在：
-
-`config/neiguess/export-<时间>.csv`
-
-## 兼容性
-
-| 项目 | 支持版本 |
-|---|---|
-| Minecraft | 1.7.10 |
-| 加载器 | Forge 10.13.4 |
-| NEI | NotEnoughItems（GTNH 2.8+） |
-| 必需依赖 | GTNHLib、UniMixins |
-| 可选依赖 | BetterQuesting |
-
-这是一个纯客户端模组，服务器无需安装。
-
-BetterQuesting 和 NotEnoughCharacters 均为可选依赖。未安装对应模组，或其内部数据结构发生变化时，对应功能会自动跳过，不影响其他功能。
-
-## 构建
-
-需要配置好对应的 Java 和 Gradle 开发环境。
+Run the Gradle wrapper from the project root (`gradlew.bat` on Windows):
 
 ```bash
-./gradlew build
+./gradlew assemble
 ```
 
-构建产物位于：
+The built JAR is placed at `build/libs/neiguess-<version>.jar`.
 
-```text
-build/libs/neiguess-<版本>.jar
-```
+<hr>
 
-## 许可协议
+## Credits and Licenses
 
-NEI Guess 的许可协议见 `LICENSE.txt`。
+NEI Guess is licensed under [GPLv3](./LICENSE.txt). It is an independent project with no affiliation to the NEI team.
 
-这是 [JEI Guess](https://github.com/Maixr/JEIGuess) 的 Minecraft 1.7.10 NEI 移植版，原作者 Maixr，遵循 MIT 许可协议。
+| Project | Contribution | License or source |
+|---|---|---|
+| [JEI Guess](https://github.com/Maixr/JEIGuess) | Maixr's search suggestion design, ported to 1.7.10 NEI | MIT |
+| [NeverEnoughCharacters-Rework](https://github.com/asdflj/NeverEnoughCharacters-Rework) | Pinyin search by vfyjxf and asdflj | [GPLv3](./src/main/resources/META-INF/LICENSE-NeverEnoughCharacters-Rework) |
+| [PhonIn](https://github.com/vfyjxf/PhonIn) | Pinyin, Shuangpin, and Zhuyin matching | [MIT](./src/main/resources/META-INF/LICENSE-PhonIn) |
+| [GTNH-Translations](https://github.com/GTNewHorizons/GTNH-Translations) | Chinese aliases for creative tabs and GregTech ore prefixes | [Upstream repository](https://github.com/GTNewHorizons/GTNH-Translations) |

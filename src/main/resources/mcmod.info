@@ -7,13 +7,13 @@
       "description": "Browser-style search suggestions for the NEI search box: favorites, recent, quests, frequent, chat and recommended words, with pinyin, ore dictionary and mod name translation, plus clickable item names in chat. Client only.",
       "version": "${modVersion}",
       "mcversion": "${minecraftVersion}",
-      "url": "",
+      "url": "https://github.com/GTNotLeisure/NEI-Guess",
       "updateUrl": "",
       "authorList": [
         "HFstudio"
       ],
       "credits": "Based on JEI Guess by Maixr (MIT)",
-      "logoFile": "assets/neiguess/icon.png",
+      "logoFile": "assets/neiguess/logo.png",
       "screenshots": [],
       "parent": ""
     },
