@@ -71,13 +71,13 @@ public class ItemNameOverlayRenderer {
         }
 
         final boolean fluidDisplay = StackInfo.isFluidDisplayItem(stack);
-        if (!mode.includes(fluidDisplay)) {
-            return;
+        final ItemNameOverlaySettings currentSettings = settings;
+        String name = !fluidDisplay && currentSettings.preferFluidName ? containedFluidName(stack) : null;
+        if (name == null) {
+            if (!mode.includes(fluidDisplay)) return;
+            name = stack.getDisplayName();
         }
 
-        final ItemNameOverlaySettings currentSettings = settings;
-        final String name = !fluidDisplay && currentSettings.preferFluidName ? containerLabel(stack)
-            : stack.getDisplayName();
         if (fluidDisplay) {
             // Fluid renderers own their amount overlay, so reserve its bottom row.
             availableHeight = Math.min(availableHeight, font.getUnicodeFlag() ? 8 : 11);
@@ -93,13 +93,13 @@ public class ItemNameOverlayRenderer {
             currentSettings);
     }
 
-    private String containerLabel(ItemStack stack) {
+    private String containedFluidName(ItemStack stack) {
         ContainerLabel label = containerLabels.get(stack);
         if (label == null || !label.matches(stack)) {
             label = ContainerLabel.read(stack);
             containerLabels.put(stack, label);
         }
-        return label.fluidName != null ? label.fluidName : stack.getDisplayName();
+        return label.fluidName;
     }
 
     private record ContainerLabel(Item item, int damage, ItemStack snapshot, String fluidName) {
