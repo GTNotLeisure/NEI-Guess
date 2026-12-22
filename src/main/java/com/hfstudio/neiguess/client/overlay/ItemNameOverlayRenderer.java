@@ -7,7 +7,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.resources.Language;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fluids.FluidContainerRegistry;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.IFluidContainerItem;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -29,6 +33,7 @@ public class ItemNameOverlayRenderer {
     private final FloatBuffer matrixBuffer = BufferUtils.createFloatBuffer(16);
     private final LRUCache<LayoutKey, LabelLayout> layouts = new LRUCache<>(2048);
     private final LRUCache<ItemStack, Boolean> failedStacks = new LRUCache<>(256);
+    private final LRUCache<ItemStack, ContainerLabel> containerLabels = new LRUCache<>(1024);
     private final LayoutKey lookupKey = new LayoutKey(null, "", 0, 0, false, ItemNameOverlaySettings.defaults());
     private final LayoutKey fontLookupKey = new LayoutKey(null, "", 0, 0, false, ItemNameOverlaySettings.defaults());
     private final GuiScaleCache guiScaleCache = new GuiScaleCache();
@@ -70,13 +75,14 @@ public class ItemNameOverlayRenderer {
             return;
         }
 
-        final String name = stack.getDisplayName();
+        final ItemNameOverlaySettings currentSettings = settings;
+        final String name = !fluidDisplay && currentSettings.preferFluidName ? containerLabel(stack)
+            : stack.getDisplayName();
         if (fluidDisplay) {
             // Fluid renderers own their amount overlay, so reserve its bottom row.
             availableHeight = Math.min(availableHeight, font.getUnicodeFlag() ? 8 : 11);
         }
 
-        final ItemNameOverlaySettings currentSettings = settings;
         drawLabel(
             font,
             name,
@@ -85,6 +91,46 @@ public class ItemNameOverlayRenderer {
             currentSettings.width,
             availableHeight,
             currentSettings);
+    }
+
+    private String containerLabel(ItemStack stack) {
+        ContainerLabel label = containerLabels.get(stack);
+        if (label == null || !label.matches(stack)) {
+            label = ContainerLabel.read(stack);
+            containerLabels.put(stack, label);
+        }
+        return label.fluidName != null ? label.fluidName : stack.getDisplayName();
+    }
+
+    private record ContainerLabel(Item item, int damage, ItemStack snapshot, String fluidName) {
+
+        private boolean matches(ItemStack stack) {
+            return item == stack.getItem() && damage == stack.getItemDamage()
+                && (snapshot == null || ItemStack.areItemStackTagsEqual(snapshot, stack));
+        }
+
+        private static ContainerLabel read(ItemStack stack) {
+            Item item = stack.getItem();
+            int damage = stack.getItemDamage();
+            ItemStack snapshot = null;
+            try {
+                // Forge's registry keys use only item and damage. Dynamic containers also depend on NBT.
+                FluidStack fluid = FluidContainerRegistry.getFluidForFilledItem(stack);
+                if (fluid == null && item instanceof IFluidContainerItem container) {
+                    // Some containers expose their contents only for a single item.
+                    snapshot = stack.copy();
+                    snapshot.stackSize = 1;
+                    fluid = container.getFluid(snapshot);
+                }
+                if (fluid != null && fluid.amount > 0 && fluid.getFluid() != null) {
+                    String name = fluid.getLocalizedName();
+                    if (name != null && !name.isBlank()) return new ContainerLabel(item, damage, snapshot, name);
+                }
+            } catch (RuntimeException ignored) {
+                // A broken container must not disable the ordinary item label.
+            }
+            return new ContainerLabel(item, damage, snapshot, null);
+        }
     }
 
     public void drawLabel(FontRenderer font, String text, float x, float y, int width, int height,
@@ -180,6 +226,7 @@ public class ItemNameOverlayRenderer {
     public void clearCache() {
         layouts.clear();
         failedStacks.clear();
+        containerLabels.clear();
         lookupKey.set(null, "", 0, 0, false, settings);
         layoutEngine.clear();
         cacheRevision++;

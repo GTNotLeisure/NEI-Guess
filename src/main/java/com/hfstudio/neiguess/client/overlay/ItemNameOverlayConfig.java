@@ -32,6 +32,7 @@ public class ItemNameOverlayConfig {
             }
         });
 
+        addToggleOption(tag, "preferFluidName", "Prefer the contained fluid name on item icons", false);
         addScaleOption(tag, "fontScale", "Preferred scale for ordinary fonts", 0.5f);
         addScaleOption(tag, "unicodeFontScale", "Preferred scale for Unicode text and fonts", 0.5625f);
         addScaleOption(tag, "minimumScale", "Minimum scale for fitting a name into its label", 0.3f);
@@ -39,10 +40,16 @@ public class ItemNameOverlayConfig {
         addIntegerOption(tag, "maxCharacters", "Maximum characters per line; 0 means automatic", 0, 0, 256);
         addIntegerOption(tag, "maxLines", "Maximum number of name lines", 2, 1, 4);
 
-        tag.getTag(PREFIX + "outline")
-            .setComment("Draw a one-screen-pixel outline around names")
-            .getBooleanValue(true);
-        API.addOption(new OptionToggleButton(PREFIX + "outline", true) {
+        addToggleOption(tag, "outline", "Draw a one-screen-pixel outline around names", true);
+        reloadSettings();
+    }
+
+    private static void addToggleOption(ConfigTagParent tag, String name, String comment, boolean defaultValue) {
+        String path = PREFIX + name;
+        tag.getTag(path)
+            .setComment(comment)
+            .getBooleanValue(defaultValue);
+        API.addOption(new OptionToggleButton(path, true) {
 
             @Override
             public boolean onClick(int button) {
@@ -51,7 +58,6 @@ public class ItemNameOverlayConfig {
                 return changed;
             }
         });
-        reloadSettings();
     }
 
     private static void addScaleOption(ConfigTagParent tag, String name, String comment, float defaultValue) {
@@ -105,10 +111,10 @@ public class ItemNameOverlayConfig {
             .getValue(fallback);
     }
 
-    private static boolean readBoolean(String text) {
+    private static boolean readBoolean(String text, boolean fallback) {
         if ("true".equalsIgnoreCase(text) || "yes".equalsIgnoreCase(text)) return true;
         if ("false".equalsIgnoreCase(text) || "no".equalsIgnoreCase(text)) return false;
-        return true;
+        return fallback;
     }
 
     public static void reloadSettings() {
@@ -120,6 +126,7 @@ public class ItemNameOverlayConfig {
         String maxCharacters = readValue("maxCharacters", "0");
         String maxLines = readValue("maxLines", "2");
         String outline = readValue("outline", "true");
+        String preferFluidName = readValue("preferFluidName", "false");
         if (lastSettings != null && lastSettings.mode.equals(mode)
             && lastSettings.fontScale.equals(fontScale)
             && lastSettings.unicodeFontScale.equals(unicodeFontScale)
@@ -127,7 +134,8 @@ public class ItemNameOverlayConfig {
             && lastSettings.width.equals(width)
             && lastSettings.maxCharacters.equals(maxCharacters)
             && lastSettings.maxLines.equals(maxLines)
-            && lastSettings.outline.equals(outline)) return;
+            && lastSettings.outline.equals(outline)
+            && lastSettings.preferFluidName.equals(preferFluidName)) return;
 
         ItemNameOverlayRenderer.INSTANCE.setSettings(
             new ItemNameOverlaySettings(
@@ -138,7 +146,8 @@ public class ItemNameOverlayConfig {
                 readInteger(width, 18),
                 readInteger(maxCharacters, 0),
                 readInteger(maxLines, 2),
-                readBoolean(outline)));
+                readBoolean(outline, true),
+                readBoolean(preferFluidName, false)));
         lastSettings = new RawSettings(
             mode,
             fontScale,
@@ -147,9 +156,10 @@ public class ItemNameOverlayConfig {
             width,
             maxCharacters,
             maxLines,
-            outline);
+            outline,
+            preferFluidName);
     }
 
     private record RawSettings(String mode, String fontScale, String unicodeFontScale, String minimumScale,
-        String width, String maxCharacters, String maxLines, String outline) {}
+        String width, String maxCharacters, String maxLines, String outline, String preferFluidName) {}
 }

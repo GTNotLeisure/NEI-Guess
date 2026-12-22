@@ -22,9 +22,15 @@ public class ItemNameOverlaySettings {
     public final int maxCharacters;
     public final int maxLines;
     public final boolean outline;
+    public final boolean preferFluidName;
 
     public ItemNameOverlaySettings(ItemNameOverlayMode mode, float fontScale, float unicodeFontScale,
         float minimumScale, int width, int maxCharacters, int maxLines, boolean outline) {
+        this(mode, fontScale, unicodeFontScale, minimumScale, width, maxCharacters, maxLines, outline, false);
+    }
+
+    public ItemNameOverlaySettings(ItemNameOverlayMode mode, float fontScale, float unicodeFontScale,
+        float minimumScale, int width, int maxCharacters, int maxLines, boolean outline, boolean preferFluidName) {
         this.mode = Objects.requireNonNull(mode);
         this.fontScale = normalizeScale(fontScale, 0.5f);
         this.unicodeFontScale = normalizeScale(unicodeFontScale, 0.5625f);
@@ -33,6 +39,7 @@ public class ItemNameOverlaySettings {
         this.maxCharacters = Math.max(0, Math.min(256, maxCharacters));
         this.maxLines = Math.max(1, Math.min(4, maxLines));
         this.outline = outline;
+        this.preferFluidName = preferFluidName;
     }
 
     public static ItemNameOverlaySettings defaults() {
@@ -53,7 +60,8 @@ public class ItemNameOverlaySettings {
             && width == settings.width
             && maxCharacters == settings.maxCharacters
             && maxLines == settings.maxLines
-            && outline == settings.outline;
+            && outline == settings.outline
+            && preferFluidName == settings.preferFluidName;
     }
 
     @Override
@@ -65,6 +73,7 @@ public class ItemNameOverlaySettings {
         hash = 31 * hash + width;
         hash = 31 * hash + maxCharacters;
         hash = 31 * hash + maxLines;
-        return 31 * hash + Boolean.hashCode(outline);
+        hash = 31 * hash + Boolean.hashCode(outline);
+        return 31 * hash + Boolean.hashCode(preferFluidName);
     }
 }
