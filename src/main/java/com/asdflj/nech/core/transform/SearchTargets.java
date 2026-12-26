@@ -67,6 +67,8 @@ public class SearchTargets {
         "crazypants.enderio.machine.invpanel.client.ItemFilter$ModFilter:matches",
         "crazypants.enderio.machine.invpanel.client.ItemFilter$NameFilter:matches",
         "journeymap.client.ui.waypoint.WaypointManager:updateItems",
+        "WayFarMap.client.gui.GuiItemPicker:applyFilter",
+        "WayFarMap.client.gui.GuiWaypointList:matches",
         "dev.rndmorris.salisarcana.lib.ResearchHelper:matchesTerm",
         "net.noiraude.gtnhcredits.repository.CreditsController:getRegexFilteredNames",
         "mrtjp.projectred.transportation.GuiRequester$$anonfun$stringMatch$1$1:apply",
